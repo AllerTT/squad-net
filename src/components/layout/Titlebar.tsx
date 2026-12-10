@@ -46,7 +46,7 @@ export function Titlebar({
         <div className="font-mono text-xs tracking-wider flex items-center gap-2">
           <span className="text-[#F4F4F5] font-semibold">SQUAD_NET</span>
           <span className="text-[#71717A]">//</span>
-          <span className="text-[#A1A1AA]">v1.4.2</span>
+          <span className="text-[#A1A1AA]">v1.4.5</span>
           <span className="text-[#71717A]">[ЗАЩИЩЁННЫЙ_УЗЕЛ]</span>
         </div>
       </div>
