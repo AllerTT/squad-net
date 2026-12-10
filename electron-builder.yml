@@ -1,0 +1,27 @@
+appId: net.squad.client
+productName: SQUAD_NET
+directories:
+  output: release
+publish:
+  - provider: github
+    owner: AllerTT
+    repo: squad-net
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+win:
+  signAndEditExecutable: false
+  target:
+    - nsis
+  artifactName: "${productName}-Setup-${version}.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  maintainer: "SQUAD_NET <dev@squadnet.local>"
+  target:
+    - AppImage
+    - deb
+  category: Network
+  artifactName: "${productName}-${version}.${ext}"

@@ -1,0 +1,18 @@
+:root {
+  --bg-deep: #141417;
+  --bg-base: #18181b;
+  --bg-panel: #1e1e22;
+  --bg-card: #242429;
+  --border-subtle: #2e2e34;
+
+  --accent-lime: #84cc16;
+  --accent-orange: #fb923c;
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-ui: 'Pixelify Sans', 'JetBrains Mono', monospace;
+}

@@ -1,0 +1,451 @@
+import { parseAiJsonSafe } from '../../src/lib/sharedGames';
+import { callFreeAiWithFallback, type AiEnv } from './aiProviders';
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+interface DailyCoopPayload {
+  title: string;
+  genre: string;
+  max_players: number;
+  description: string;
+  cover_url?: string | null;
+}
+
+export async function fetchSteamCoverUrl(title: string): Promise<string | null> {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return null;
+  try {
+    const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(cleanTitle)}&l=russian&cc=ru`;
+    const res = await fetch(searchUrl, {
+      method: 'GET',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      items?: Array<{
+        id?: number;
+        header_image?: string;
+        tiny_image?: string;
+        capsule_231x87?: string;
+      }>;
+    };
+    const item = data.items?.[0];
+    if (!item) return null;
+    if (item.header_image) return item.header_image;
+    if (typeof item.id === 'number' && item.id > 0) {
+      return `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`;
+    }
+    return item.tiny_image ?? item.capsule_231x87 ?? null;
+  } catch {
+    return null;
+  }
+}
+
+interface ChallengePayload {
+  title: string;
+  description: string;
+  difficulty: string;
+}
+
+interface EventPayload {
+  title: string;
+  description: string;
+  missions: Array<{
+    code: string;
+    title: string;
+    description: string;
+    reward_pts: number;
+  }>;
+}
+
+async function verifySupabaseJwt(
+  request: Request,
+  env: AiEnv,
+): Promise<{ ok: true } | { ok: false; response: Response }> {
+  const authHeader = request.headers.get('Authorization') ?? '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+
+  if (!token) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { ok: false, error: 'Требуется авторизация (отсутствует токен доступа)' },
+        401,
+      ),
+    };
+  }
+
+  const supabaseApiKey = env.SUPABASE_ANON_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!env.SUPABASE_URL || !supabaseApiKey) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { ok: false, error: 'Проверка авторизации не настроена на сервере' },
+        503,
+      ),
+    };
+  }
+
+  try {
+    const authRes = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        apikey: supabaseApiKey,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!authRes.ok) {
+      return {
+        ok: false,
+        response: jsonResponse(
+          { ok: false, error: 'Сессия недействительна или истекла. Войдите заново' },
+          401,
+        ),
+      };
+    }
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      response: jsonResponse(
+        { ok: false, error: 'Не удалось проверить токен авторизации' },
+        401,
+      ),
+    };
+  }
+}
+
+async function generateAndStoreDailyCoop(env: AiEnv): Promise<{
+  game: DailyCoopPayload;
+  provider: string;
+}> {
+  let recentTitles: string[] = [];
+  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const historyRes = await fetch(
+        `${env.SUPABASE_URL}/rest/v1/daily_coop_games?select=title&order=game_date.desc&limit=30`,
+        {
+          method: 'GET',
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+        },
+      );
+      if (historyRes.ok) {
+        const rows = (await historyRes.json()) as Array<{ title?: string }>;
+        recentTitles = rows
+          .map((r) => r.title?.trim())
+          .filter((t): t is string => Boolean(t));
+      }
+    } catch {
+      // Non-fatal history lookup
+    }
+  }
+
+  const exclusionClause =
+    recentTitles.length > 0
+      ? ` Не предлагай игры из этого списка недавних рекомендаций: ${recentTitles.join(', ')}.`
+      : '';
+
+  const ai = await callFreeAiWithFallback(
+    {
+      jsonMode: true,
+      systemPrompt:
+        'Ты — игровой куратор SQUAD_NET. Отвечай строго валидным JSON на русском языке без лишнего текста.',
+      prompt:
+        `Выбери одну отличную кооперативную игру с высокими отзывами (из любых доступных на ПК/Steam игр, не ограничиваясь библиотекой отряда) для компании друзей на вечер.${exclusionClause} Верни JSON: {"title": string, "genre": string, "max_players": number, "description": string (1-2 предложения на русском)}.`,
+    },
+    env,
+  );
+
+  const parsed = parseAiJsonSafe<DailyCoopPayload>(ai.text);
+  if (!parsed || !parsed.title) {
+    throw new Error('ИИ вернул некорректный формат кооп-игры дня');
+  }
+
+  const coverUrl = await fetchSteamCoverUrl(parsed.title);
+
+  const game: DailyCoopPayload = {
+    title: parsed.title,
+    genre: parsed.genre || 'Кооператив',
+    max_players: Number(parsed.max_players) || 4,
+    description:
+      parsed.description || 'Отличный выбор для совместного прохождения.',
+    cover_url: coverUrl,
+  };
+
+  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    const today = new Date().toISOString().slice(0, 10);
+    const storeRes = await fetch(`${env.SUPABASE_URL}/rest/v1/daily_coop_games`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify({
+        game_date: today,
+        title: game.title,
+        genre: game.genre,
+        max_players: game.max_players,
+        description: game.description,
+        image_url: coverUrl,
+      }),
+    });
+
+    if (!storeRes.ok) {
+      throw new Error(`Не удалось сохранить кооп-игру дня (код ${storeRes.status})`);
+    }
+  }
+
+  return { game, provider: ai.provider };
+}
+
+async function handleSteamGames(steamId: string, env: AiEnv): Promise<Response> {
+  const cleanId = steamId.trim();
+  if (!/^\d{17}$/.test(cleanId)) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: 'Укажите корректный 17-значный SteamID64',
+      },
+      400,
+    );
+  }
+
+  if (!env.STEAM_API_KEY) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: 'Ключ Steam API не настроен на сервере',
+      },
+      503,
+    );
+  }
+
+  const steamUrl =
+    `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/` +
+    `?key=${encodeURIComponent(env.STEAM_API_KEY)}` +
+    `&steamid=${encodeURIComponent(cleanId)}` +
+    `&include_appinfo=true&include_played_free_games=true&format=json`;
+
+  const res = await fetch(steamUrl);
+  if (res.status === 401 || res.status === 403) {
+    return jsonResponse(
+      {
+        ok: false,
+        error:
+          'Профиль Steam скрыт. Откройте доступ к списку игр в настройках приватности Steam.',
+      },
+      403,
+    );
+  }
+
+  if (!res.ok) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: `Ошибка Steam API (код ${res.status}). Попробуйте позже`,
+      },
+      502,
+    );
+  }
+
+  const data = (await res.json()) as {
+    response?: {
+      games?: Array<{
+        appid: number;
+        name: string;
+        playtime_forever?: number;
+        img_icon_url?: string;
+      }>;
+    };
+  };
+
+  const rawGames = data.response?.games;
+  if (!rawGames || rawGames.length === 0) {
+    return jsonResponse(
+      {
+        ok: false,
+        error:
+          'Профиль Steam скрыт или библиотека игр пуста. Проверьте настройки приватности Steam.',
+      },
+      403,
+    );
+  }
+
+  const games = rawGames
+    .sort((a, b) => (b.playtime_forever ?? 0) - (a.playtime_forever ?? 0))
+    .slice(0, 100)
+    .map((g) => ({
+      appid: g.appid,
+      title: g.name,
+      hours_played: Math.round(((g.playtime_forever ?? 0) / 60) * 10) / 10,
+      cover_url: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
+    }));
+
+  return jsonResponse({ ok: true, games });
+}
+
+export default {
+  async fetch(request: Request, env: AiEnv): Promise<Response> {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    const authCheck = await verifySupabaseJwt(request, env);
+    if (!authCheck.ok) {
+      return authCheck.response;
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, '');
+
+    try {
+      if (path === '/ai/daily-coop') {
+        const result = await generateAndStoreDailyCoop(env);
+        return jsonResponse({ ok: true, ...result });
+      }
+
+      if (path === '/ai/advisor' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          prompt?: string;
+          sharedGames?: string[];
+        };
+        const userPrompt = body.prompt?.trim();
+        if (!userPrompt) {
+          return jsonResponse({ ok: false, error: 'Введите вопрос для ИИ-советника' }, 400);
+        }
+
+        const gamesContext =
+          body.sharedGames && body.sharedGames.length > 0
+            ? `Общие игры отряда: ${body.sharedGames.join(', ')}.`
+            : 'Список общих игр пока пуст.';
+
+        const ai = await callFreeAiWithFallback(
+          {
+            systemPrompt:
+              'Ты — тактический ИИ-советник для геймеров SQUAD_NET. Учитывай библиотеку отряда как контекст и ориентир, но свободно рекомендуй новые релизы и любые внешние игры, подходящие под запрос. Отвечай кратко, по делу и на русском языке (2-4 предложения).',
+            prompt: `${gamesContext}\nЗапрос игрока: ${userPrompt}`,
+          },
+          env,
+        );
+
+        return jsonResponse({ ok: true, reply: ai.text, provider: ai.provider });
+      }
+
+      if (path === '/ai/challenge' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          gameTitle?: string;
+          playerCount?: number;
+          conditions?: string;
+        };
+        const gameTitle = body.gameTitle?.trim() || 'Любая кооп-игра';
+        const playerCount = Number(body.playerCount) || 4;
+        const conditions = body.conditions?.trim() || 'Без ограничений';
+
+        const ai = await callFreeAiWithFallback(
+          {
+            jsonMode: true,
+            systemPrompt:
+              'Ты — генератор фановых игровых челленджей для SQUAD_NET. Отвечай строго JSON на русском языке.',
+            prompt: `Придумай челлендж для игры "${gameTitle}" на ${playerCount} игроков. Особые условия: "${conditions}". Верни JSON: {"title": string, "description": string, "difficulty": "Лёгкий" | "Средний" | "Хардкор"}.`,
+          },
+          env,
+        );
+
+        const parsed = parseAiJsonSafe<ChallengePayload>(ai.text);
+        const challenge: ChallengePayload = parsed?.title
+          ? parsed
+          : {
+              title: `Операция: ${gameTitle}`,
+              description: ai.text,
+              difficulty: 'Средний',
+            };
+
+        return jsonResponse({ ok: true, challenge, provider: ai.provider });
+      }
+
+      if (path === '/ai/event' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          roomId?: string;
+          sharedGames?: string[];
+        };
+        const gamesList = body.sharedGames?.join(', ') || 'Lethal Company, Dota 2, Terraria';
+
+        const ai = await callFreeAiWithFallback(
+          {
+            jsonMode: true,
+            systemPrompt:
+              'Ты — гейм-мастер SQUAD_NET. Создай короткое игровое событие и 2-3 тайные миссии на русском языке строго в JSON.',
+            prompt: `Игры отряда: ${gamesList}. Верни JSON: {"title": string, "description": string, "missions": [{"code": string, "title": string, "description": string, "reward_pts": number}]}.`,
+          },
+          env,
+        );
+
+        const parsed = parseAiJsonSafe<EventPayload>(ai.text);
+        if (!parsed || !parsed.title) {
+          return jsonResponse(
+            { ok: false, error: 'Не удалось разобрать ответ ИИ для события' },
+            502,
+          );
+        }
+
+        return jsonResponse({ ok: true, event: parsed, provider: ai.provider });
+      }
+
+      if (path === '/steam/games') {
+        let steamId = url.searchParams.get('steamId') ?? '';
+        if (!steamId && request.method === 'POST') {
+          const body = (await request.json()) as { steamId?: string };
+          steamId = body.steamId ?? '';
+        }
+        return await handleSteamGames(steamId, env);
+      }
+
+      return jsonResponse({ ok: false, error: 'Маршрут не найден' }, 404);
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        return jsonResponse(
+          { ok: false, error: 'Некорректный формат JSON в теле запроса' },
+          400,
+        );
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Внутренняя ошибка воркера. Попробуйте позже';
+      return jsonResponse({ ok: false, error: message }, 502);
+    }
+  },
+
+  async scheduled(
+    _event: { scheduledTime?: number; cron?: string },
+    env: AiEnv,
+    ctx: { waitUntil(promise: Promise<unknown>): void },
+  ): Promise<void> {
+    ctx.waitUntil(generateAndStoreDailyCoop(env));
+  },
+};

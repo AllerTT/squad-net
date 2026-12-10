@@ -1,0 +1,910 @@
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Gamepad2,
+  LogOut,
+  Music,
+  Palette,
+  Save,
+  ShoppingBag,
+  Upload,
+  User,
+} from 'lucide-react';
+import { getEntranceBannerEnabled, setEntranceBannerEnabled } from '../../services/shopService';
+import {
+  FONT_CATALOG,
+  applyFont,
+  getAppConfig,
+  saveAppConfig,
+  type AppUserConfig,
+  type FontId,
+} from '../../lib/appConfig';
+import {
+  getNotificationSettings,
+  saveNotificationSettings,
+  type NotificationSettings,
+  type NotificationSoundPresetId,
+} from '../../lib/notificationSounds';
+import {
+  SOUND_EVENTS,
+  SOUND_PRESETS,
+  playSoundEvent,
+  type SoundEventId,
+  type SoundPresetId,
+} from '../../lib/soundSystem';
+import { requireSupabase } from '../../lib/supabase';
+import type { Profile } from '../../types/domain';
+
+export interface SettingsViewProps {
+  profile: Profile;
+  disableVisualAttacks: boolean;
+  audioDucking: boolean;
+  onToggleDisableVisualAttacks: (v: boolean) => void;
+  onToggleAudioDucking: (v: boolean) => void;
+  onUpdateProfile: (patch: Partial<Profile>) => Promise<void>;
+  onSyncSteam: (steamId: string) => Promise<void>;
+  onAddManualGame: (title: string) => Promise<void>;
+  onLogout: () => Promise<void>;
+  onOpenShop?: () => void;
+}
+
+type SettingsCategoryId = 'account' | 'appearance' | 'games' | 'audio' | 'ai';
+
+const CATEGORIES: Array<{
+  id: SettingsCategoryId;
+  label: string;
+  icon: typeof User;
+}> = [
+  { id: 'account', label: 'Аккаунт и ID друга', icon: User },
+  { id: 'appearance', label: 'Оформление профиля', icon: Palette },
+  { id: 'games', label: 'Игры и библиотеки', icon: Gamepad2 },
+  { id: 'audio', label: 'Музыка и звук', icon: Music },
+  { id: 'ai', label: 'ИИ и уведомления', icon: Bot },
+];
+
+const THEMES = [
+  { id: 'retro-tactile', label: 'РЕТРО-ТАКТИКА' },
+  { id: 'cyber-lime', label: 'КИБЕР-ЛАЙМ' },
+  { id: 'amber-ops', label: 'ЯНТАРНЫЙ ШТАБ' },
+];
+
+const AI_ALERTS_STORAGE_KEY = 'squadnet_ai_alerts';
+
+function readStoredAiAlerts(): boolean {
+  try {
+    const val = localStorage.getItem(AI_ALERTS_STORAGE_KEY);
+    if (val === null) return true;
+    return val === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function SettingsView({
+  profile,
+  disableVisualAttacks,
+  audioDucking,
+  onToggleDisableVisualAttacks,
+  onToggleAudioDucking,
+  onUpdateProfile,
+  onSyncSteam,
+  onAddManualGame,
+  onLogout,
+  onOpenShop,
+}: SettingsViewProps) {
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('account');
+  const [displayName, setDisplayName] = useState(profile.display_name);
+  const [customStatus, setCustomStatus] = useState(profile.custom_status ?? '');
+  const [bio, setBio] = useState(profile.bio ?? '');
+  const [activeTheme, setActiveTheme] = useState(profile.active_theme || 'retro-tactile');
+  const [fontId, setFontId] = useState<FontId>(() => getAppConfig().fontId);
+  const [steamId, setSteamId] = useState(profile.steam_id ?? '');
+  const [manualGame, setManualGame] = useState('');
+  const [aiAlerts, setAiAlerts] = useState<boolean>(() => readStoredAiAlerts());
+  const [notifSettings, setNotifSettings] = useState<NotificationSettings>(() =>
+    getNotificationSettings(),
+  );
+  const [soundConfig, setSoundConfig] = useState<AppUserConfig>(() => getAppConfig());
+  const [entranceBannerEnabled, setEntranceBannerState] = useState<boolean>(() =>
+    getEntranceBannerEnabled(),
+  );
+  const [copiedFriendId, setCopiedFriendId] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [syncingSteam, setSyncingSteam] = useState(false);
+  const [addingGame, setAddingGame] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleAvatarUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingAvatar(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const client = requireSupabase();
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
+      const path = `${profile.id}/avatar-${Date.now()}.${ext}`;
+      const { error: uploadError } = await client.storage
+        .from('avatars')
+        .upload(path, file, { upsert: true, contentType: file.type || 'image/png' });
+      if (uploadError) {
+        throw new Error(uploadError.message);
+      }
+      const { data: pub } = client.storage.from('avatars').getPublicUrl(path);
+      await onUpdateProfile({ avatar_url: pub.publicUrl });
+      setStatusMessage('Фото профиля обновлено');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Не удалось загрузить фото профиля',
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const friendCode = `SQD-${profile.id.slice(0, 6).toUpperCase()}`;
+
+  const handleCopyFriendId = () => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(`@${profile.handle}`).catch(() => {});
+    }
+    setCopiedFriendId(true);
+    setTimeout(() => setCopiedFriendId(false), 1800);
+  };
+
+  const handleSaveAccount = async () => {
+    setSaving(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await onUpdateProfile({
+        display_name: displayName.trim() || profile.display_name,
+        custom_status: customStatus.trim() || null,
+        bio: bio.trim() || null,
+        active_theme: activeTheme,
+      });
+      setStatusMessage('Настройки сохранены в аккаунт');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Не удалось сохранить настройки');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSteamSync = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!steamId.trim()) return;
+    setSyncingSteam(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await onSyncSteam(steamId.trim());
+      setStatusMessage('Библиотека Steam синхронизирована');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Ошибка синхронизации Steam');
+    } finally {
+      setSyncingSteam(false);
+    }
+  };
+
+  const handleManualGameSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!manualGame.trim()) return;
+    setAddingGame(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await onAddManualGame(manualGame.trim());
+      setManualGame('');
+      setStatusMessage('Игра добавлена в библиотеку');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Не удалось добавить игру');
+    } finally {
+      setAddingGame(false);
+    }
+  };
+
+  const updateSoundPatch = (patch: Partial<AppUserConfig>) => {
+    setSoundConfig((prev) => ({ ...prev, ...patch }));
+    void saveAppConfig(patch);
+  };
+
+  const handlePickAudioFile = async (eventId: SoundEventId) => {
+    const meta = SOUND_EVENTS.find((e) => e.id === eventId);
+    if (!meta) return;
+    if (!window.squadElectron?.pickAudioFile) {
+      setErrorMessage('Выбор локального файла доступен в десктоп-версии SQUAD_NET');
+      return;
+    }
+    try {
+      const picked = await window.squadElectron.pickAudioFile();
+      if (picked.canceled) return;
+      const resolvedUrl = picked.fileUrl || picked.filePath;
+      if (!resolvedUrl) return;
+      const patch: Partial<AppUserConfig> = {
+        [meta.presetKey]: 'custom',
+        [meta.customUrlKey]: resolvedUrl,
+      };
+      updateSoundPatch(patch);
+      if (eventId === 'notification') {
+        const next = saveNotificationSettings({
+          notificationSoundPreset: 'custom',
+          notificationCustomSoundUrl: resolvedUrl,
+        });
+        setNotifSettings(next);
+      }
+      setStatusMessage(`Звук для «${meta.label}» обновлён`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Не удалось выбрать аудиофайл');
+    }
+  };
+
+  const cardHighlight = (id: SettingsCategoryId) =>
+    activeCategory === id ? 'border-[#84CC16]/70' : 'border-[#2E2E34]';
+
+  return (
+    <div className="h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
+        {/* Left category sidebar */}
+        <aside className="flex flex-col justify-between border border-[#2E2E34] bg-[#18181B] p-3">
+          <div>
+            <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] px-2 pb-2">
+              <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
+                [ НАСТРОЙКИ ]
+              </span>
+              <span className="font-mono text-[11px] text-[#71717A]">[05]</span>
+            </div>
+
+            <nav className="space-y-1">
+              {CATEGORIES.map((cat) => {
+                const Icon = cat.icon;
+                const active = activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setActiveCategory(cat.id)}
+                    className={`flex w-full items-center justify-between border px-3 py-2.5 text-left font-mono text-xs transition-colors ${
+                      active
+                        ? 'border-[#FB923C]/60 bg-[#242429] text-[#F4F4F5]'
+                        : 'border-transparent text-[#A1A1AA] hover:bg-[#1E1E22] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon
+                        className={`h-4 w-4 ${active ? 'text-[#FB923C]' : 'text-[#71717A]'}`}
+                      />
+                      <span>{cat.label}</span>
+                    </span>
+                    {active && <span className="text-[#84CC16]">&gt;</span>}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void onLogout()}
+            className="mt-6 flex w-full items-center justify-center gap-2 border border-red-500/40 bg-red-500/10 px-3 py-2 font-mono text-xs text-red-400 transition-colors hover:bg-red-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            [ ВЫЙТИ ИЗ АККАУНТА ]
+          </button>
+        </aside>
+
+        {/* Right settings grid */}
+        <section className="flex flex-col gap-4">
+          {statusMessage && (
+            <div className="border border-[#84CC16]/50 bg-[#84CC16]/10 px-4 py-2 font-mono text-xs text-[#84CC16]">
+              {statusMessage}
+            </div>
+          )}
+          {errorMessage && (
+            <div className="border border-red-500/50 bg-red-500/10 px-4 py-2 font-mono text-xs text-red-400">
+              {errorMessage}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {/* [01] Account & Friend ID */}
+            <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('account')}`}>
+              <h2 className="mb-3 border-b border-[#2E2E34] pb-2 font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
+                [01] АККАУНТ И ID ДРУГА
+              </h2>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2">
+                  <div>
+                    <div className="font-mono text-[10px] text-[#71717A]">УНИКАЛЬНЫЙ @ID</div>
+                    <div className="font-mono text-sm font-bold text-[#84CC16]">
+                      @{profile.handle.toUpperCase()}
+                    </div>
+                  </div>
+                  <span className="border border-[#84CC16]/40 bg-[#84CC16]/10 px-2 py-0.5 font-mono text-[10px] text-[#84CC16]">
+                    ● В СЕТИ
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#18181B] px-3 py-2">
+                  <div className="font-mono text-xs text-[#A1A1AA]">
+                    КОД ДРУГА: <span className="text-[#F4F4F5]">{friendCode}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyFriendId}
+                    className="inline-flex items-center gap-1 border border-[#2E2E34] bg-[#242429] px-2.5 py-1 font-mono text-[10px] text-[#F4F4F5] hover:border-[#84CC16]"
+                  >
+                    {copiedFriendId ? <Check className="h-3 w-3 text-[#84CC16]" /> : <Copy className="h-3 w-3" />}
+                    [ КОПИРОВАТЬ ]
+                  </button>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#A1A1AA]">
+                    Отображаемое имя
+                  </label>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] focus:border-[#84CC16] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-mono text-[10px] uppercase text-[#A1A1AA]">
+                    Статус / Био
+                  </label>
+                  <input
+                    type="text"
+                    value={customStatus}
+                    onChange={(e) => setCustomStatus(e.target.value)}
+                    placeholder="Например: В рейде до 23:00"
+                    className="mb-2 w-full border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Короткое описание профиля"
+                    className="w-full border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* [02] Profile Customization */}
+            <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('appearance')}`}>
+              <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] pb-2">
+                <h2 className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
+                  [02] ОФОРМЛЕНИЕ ПРОФИЛЯ
+                </h2>
+                {onOpenShop && (
+                  <button
+                    type="button"
+                    onClick={onOpenShop}
+                    className="inline-flex items-center gap-1 border border-[#84CC16]/50 bg-[#84CC16]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#84CC16] hover:bg-[#84CC16] hover:text-[#141417]"
+                  >
+                    <ShoppingBag className="h-3 w-3" />
+                    МАГАЗИН
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3 border border-[#2E2E34] bg-[#242429] p-2.5">
+                  <div className="flex items-center gap-3">
+                    {profile.avatar_url ? (
+                      <img
+                        src={profile.avatar_url}
+                        alt={profile.display_name}
+                        className="h-11 w-11 border border-[#84CC16] object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 items-center justify-center border border-[#2E2E34] bg-[#18181B] font-mono text-xs font-bold text-[#84CC16]">
+                        {(profile.display_name || profile.handle).slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <div className="font-mono text-xs text-[#F4F4F5]">АВАТАР ПРОФИЛЯ</div>
+                      <div className="font-mono text-[10px] text-[#71717A]">PNG, JPG, GIF или WEBP</div>
+                    </div>
+                  </div>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleAvatarUpload(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 border border-[#84CC16] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#84CC16] hover:bg-[#84CC16] hover:text-[#141417] disabled:opacity-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingAvatar ? 'ЗАГРУЗКА...' : '[ ЗАГРУЗИТЬ ФОТО ]'}
+                  </button>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
+                    Цветовая тема терминала
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {THEMES.map((theme) => (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => setActiveTheme(theme.id)}
+                        className={`border px-2 py-2 font-mono text-[10px] transition-colors ${
+                          activeTheme === theme.id
+                            ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                            : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                        }`}
+                      >
+                        {theme.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
+                    Шрифт интерфейса
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {FONT_CATALOG.map((font) => (
+                      <button
+                        key={font.id}
+                        type="button"
+                        onClick={() => {
+                          setFontId(font.id);
+                          applyFont(font.id);
+                          void saveAppConfig({ fontId: font.id });
+                        }}
+                        style={{ fontFamily: font.cssFamily }}
+                        className={`border px-2.5 py-2 text-left text-[11px] transition-colors ${
+                          fontId === font.id
+                            ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                            : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                        }`}
+                      >
+                        {font.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Отключить визуальные атаки в чате
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Блокирует тряску, глитч и конфетти от других игроков
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Отключить визуальные атаки в чате"
+                    aria-checked={disableVisualAttacks}
+                    onClick={() => onToggleDisableVisualAttacks(!disableVisualAttacks)}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      disableVisualAttacks
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        disableVisualAttacks
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Показывать баннер входа в комнату
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Транслирует ваш купленный баннер при входе в комнату
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Показывать баннер входа в комнату"
+                    aria-checked={entranceBannerEnabled}
+                    onClick={() => {
+                      const next = !entranceBannerEnabled;
+                      setEntranceBannerState(next);
+                      setEntranceBannerEnabled(next);
+                      void saveAppConfig({ enableEntranceBanner: next });
+                    }}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      entranceBannerEnabled
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        entranceBannerEnabled
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* [03] Connected Game Libraries */}
+            <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('games')}`}>
+              <h2 className="mb-3 border-b border-[#2E2E34] pb-2 font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
+                [03] ИГРЫ И БИБЛИОТЕКИ
+              </h2>
+
+              <div className="space-y-3">
+                <form onSubmit={handleSteamSync} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={steamId}
+                    onChange={(e) => setSteamId(e.target.value)}
+                    placeholder="17-значный SteamID64 (например: 76561198...)"
+                    className="flex-1 border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={syncingSteam || !steamId.trim()}
+                    className="border border-[#FB923C]/60 bg-[#FB923C]/15 px-3 py-1.5 font-mono text-[11px] text-[#FB923C] hover:bg-[#FB923C]/25 disabled:opacity-50"
+                  >
+                    {syncingSteam ? '...' : 'СИНХР. STEAM'}
+                  </button>
+                </form>
+
+                <form onSubmit={handleManualGameSubmit} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={manualGame}
+                    onChange={(e) => setManualGame(e.target.value)}
+                    placeholder="Добавить игру вручную (напр. Lethal Company)"
+                    className="flex-1 border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingGame || !manualGame.trim()}
+                    className="border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-[11px] text-[#F4F4F5] hover:border-[#84CC16] disabled:opacity-50"
+                  >
+                    {addingGame ? '...' : '+ ДОБАВИТЬ'}
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            {/* [04] Audio & Player Sources */}
+            <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('audio')}`}>
+              <h2 className="mb-3 border-b border-[#2E2E34] pb-2 font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
+                [04] МУЗЫКА И ЗВУК
+              </h2>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Приглушать музыку при голосе
+                    </div>
+                    <div className="font-mono text-[10px] text-[#71717A]">
+                      ПРИГЛУШЕНИЕ [АВТО 80%]
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Приглушать музыку при голосе"
+                    aria-checked={audioDucking}
+                    onClick={() => onToggleAudioDucking(!audioDucking)}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      audioDucking
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        audioDucking
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#18181B] px-3 py-2 font-mono text-xs">
+                  <span className="text-[#A1A1AA]">ПРЯМЫЕ АУДИОПОТОКИ / HITMO</span>
+                  <span className="text-[#84CC16]">[ ВКЛЮЧЕНО ]</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* [05] AI & Notifications + Save Bar */}
+          <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('ai')}`}>
+            <div className="mb-3 flex flex-col gap-3 border-b border-[#2E2E34] pb-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <Bot className="h-5 w-5 shrink-0 text-[#84CC16]" />
+                <div>
+                  <div className="font-mono text-xs font-semibold text-[#F4F4F5]">
+                    [05] ИИ И УВЕДОМЛЕНИЯ
+                  </div>
+                  <div className="text-[11px] text-[#71717A]">
+                    Звуки событий, системные уведомления Windows и поведение трея
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveAccount()}
+                className="inline-flex items-center justify-center gap-2 bg-[#84CC16] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-[#141417] transition-colors hover:bg-[#a3e635] disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? 'СОХРАНЕНИЕ...' : '[ СОХРАНИТЬ В АККАУНТ ]'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+              {/* Киберпанк / Глитч звуковая система */}
+              <div className="space-y-3 border border-[#2E2E34] bg-[#242429] p-3">
+                <div className="border-b border-[#2E2E34] pb-2">
+                  <div className="font-mono text-xs font-semibold text-[#F4F4F5]">
+                    Звуковая система (Киберпанк / Глитч)
+                  </div>
+                  <div className="mt-1.5">
+                    <div className="mb-1 flex items-center justify-between font-mono text-[11px]">
+                      <span className="text-[#A1A1AA]">Общая громкость эффектов</span>
+                      <span className="text-[#84CC16]">
+                        {Math.round(soundConfig.soundMasterVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(soundConfig.soundMasterVolume * 100)}
+                      aria-label="Общая громкость эффектов"
+                      onChange={(e) => {
+                        const vol = Number(e.target.value) / 100;
+                        updateSoundPatch({ soundMasterVolume: vol });
+                      }}
+                      className="w-full accent-[#84CC16]"
+                    />
+                  </div>
+                </div>
+
+                {SOUND_EVENTS.map((evt) => {
+                  const activePreset = soundConfig[evt.presetKey] as SoundPresetId;
+                  const customUrl = soundConfig[evt.customUrlKey] as string;
+                  return (
+                    <div
+                      key={evt.id}
+                      className="space-y-2 border border-[#2E2E34] bg-[#18181B] p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono text-xs text-[#F4F4F5]">{evt.label}</div>
+                          <div className="text-[10px] text-[#71717A]">{evt.description}</div>
+                        </div>
+                        <button
+                          type="button"
+                          data-no-click-sound="true"
+                          onClick={() => playSoundEvent(evt.id, soundConfig)}
+                          className="shrink-0 border border-[#84CC16] bg-[#242429] px-2.5 py-1 font-mono text-[10px] font-bold text-[#84CC16] transition-colors hover:bg-[#84CC16] hover:text-[#141417]"
+                        >
+                          [ ТЕСТ ]
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1">
+                        {SOUND_PRESETS.map((preset) => {
+                          const active = activePreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                updateSoundPatch({ [evt.presetKey]: preset.id });
+                                if (evt.id === 'notification') {
+                                  const next = saveNotificationSettings({
+                                    notificationSoundPreset:
+                                      preset.id as NotificationSoundPresetId,
+                                  });
+                                  setNotifSettings(next);
+                                }
+                              }}
+                              className={`border px-1.5 py-1 font-mono text-[10px] transition-colors ${
+                                active
+                                  ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                                  : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activePreset === 'custom' && (
+                        <div className="flex flex-col gap-1.5 sm:flex-row">
+                          <input
+                            type="text"
+                            value={customUrl}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateSoundPatch({ [evt.customUrlKey]: val });
+                              if (evt.id === 'notification') {
+                                const next = saveNotificationSettings({
+                                  notificationCustomSoundUrl: val,
+                                });
+                                setNotifSettings(next);
+                              }
+                            }}
+                            placeholder="https://... или локальный файл (.mp3 / .wav / .ogg)"
+                            className="min-w-0 flex-1 border border-[#2E2E34] bg-[#141417] px-2.5 py-1 font-mono text-[11px] text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handlePickAudioFile(evt.id)}
+                            className="shrink-0 border border-[#2E2E34] bg-[#242429] px-2.5 py-1 font-mono text-[10px] font-bold text-[#F4F4F5] transition-colors hover:border-[#84CC16] hover:text-[#84CC16]"
+                          >
+                            [ ВЫБРАТЬ ФАЙЛ ]
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Системные уведомления, трей и ИИ-советник */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Системные уведомления Windows
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Показывать нативные уведомления, когда окно не в фокусе
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Системные уведомления Windows"
+                    aria-checked={notifSettings.desktopNotificationsEnabled}
+                    onClick={() => {
+                      const next = saveNotificationSettings({
+                        desktopNotificationsEnabled: !notifSettings.desktopNotificationsEnabled,
+                      });
+                      setNotifSettings(next);
+                      void saveAppConfig({
+                        desktopNotificationsEnabled: next.desktopNotificationsEnabled,
+                      });
+                    }}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      notifSettings.desktopNotificationsEnabled
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        notifSettings.desktopNotificationsEnabled
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Сворачивать в трей при закрытии
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Кнопка [X] скрывает приложение в системный трей вместо выхода
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Сворачивать в трей при закрытии"
+                    aria-checked={notifSettings.minimizeToTray}
+                    onClick={() => {
+                      const next = saveNotificationSettings({
+                        minimizeToTray: !notifSettings.minimizeToTray,
+                      });
+                      setNotifSettings(next);
+                      void saveAppConfig({ minimizeToTray: next.minimizeToTray });
+                      window.squadElectron?.setMinimizeToTray?.(next.minimizeToTray);
+                    }}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      notifSettings.minimizeToTray
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        notifSettings.minimizeToTray
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Уведомления ИИ-советника о миссиях
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Ежедневные кооп-ивенты и уведомления о челленджах отряда
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Уведомления ИИ-советника"
+                    aria-checked={aiAlerts}
+                    onClick={() =>
+                      setAiAlerts((prev) => {
+                        const next = !prev;
+                        try {
+                          localStorage.setItem(AI_ALERTS_STORAGE_KEY, String(next));
+                        } catch {
+                          // Ignore storage errors
+                        }
+                        return next;
+                      })
+                    }
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      aiAlerts
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        aiAlerts ? 'translate-x-5 bg-[#84CC16]' : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

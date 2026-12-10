@@ -1,0 +1,304 @@
+import type { SavedAuthSession } from '../types/navigation';
+
+export type FontId = 'pixelify' | 'jetbrains' | 'inter' | 'rubik' | 'press-start';
+
+export interface FontOption {
+  id: FontId;
+  name: string;
+  label: string;
+  cssFamily: string;
+}
+
+export const FONT_CATALOG: FontOption[] = [
+  {
+    id: 'pixelify',
+    name: 'Pixelify Sans',
+    label: 'Пиксельный (Pixelify)',
+    cssFamily: "'Pixelify Sans', 'JetBrains Mono', monospace",
+  },
+  {
+    id: 'jetbrains',
+    name: 'JetBrains Mono',
+    label: 'Терминал (JetBrains Mono)',
+    cssFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+  },
+  {
+    id: 'inter',
+    name: 'Inter',
+    label: 'Чистый (Inter)',
+    cssFamily: "'Inter', system-ui, -apple-system, sans-serif",
+  },
+  {
+    id: 'rubik',
+    name: 'Rubik',
+    label: 'Хайп (Rubik)',
+    cssFamily: "'Rubik', system-ui, sans-serif",
+  },
+  {
+    id: 'press-start',
+    name: 'Press Start 2P',
+    label: 'Олдскул 8-бит (Press Start 2P)',
+    cssFamily: "'Press Start 2P', 'JetBrains Mono', monospace",
+  },
+];
+
+export interface AppUserConfig {
+  fontId: FontId;
+  rememberMe: boolean;
+  savedSession: SavedAuthSession | null;
+  notificationSoundPreset: string;
+  notificationSoundVolume: number;
+  notificationCustomSoundUrl: string;
+  buttonSoundPreset: string;
+  buttonCustomSoundUrl: string;
+  sendSoundPreset: string;
+  sendCustomSoundUrl: string;
+  receiveSoundPreset: string;
+  receiveCustomSoundUrl: string;
+  soundMasterVolume: number;
+  desktopNotificationsEnabled: boolean;
+  minimizeToTray: boolean;
+  disableVisualAttacks: boolean;
+  audioDucking: boolean;
+  disabledEffectIds: string[];
+  streamerMode: boolean;
+  enableEntranceBanner: boolean;
+}
+
+export const DEFAULT_APP_CONFIG: AppUserConfig = {
+  fontId: 'pixelify',
+  rememberMe: true,
+  savedSession: null,
+  notificationSoundPreset: 'terminal',
+  notificationSoundVolume: 0.7,
+  notificationCustomSoundUrl: '',
+  buttonSoundPreset: 'soft_click',
+  buttonCustomSoundUrl: '',
+  sendSoundPreset: 'terminal',
+  sendCustomSoundUrl: '',
+  receiveSoundPreset: 'crystal',
+  receiveCustomSoundUrl: '',
+  soundMasterVolume: 0.7,
+  desktopNotificationsEnabled: true,
+  minimizeToTray: true,
+  disableVisualAttacks: false,
+  audioDucking: true,
+  disabledEffectIds: [],
+  streamerMode: false,
+  enableEntranceBanner: true,
+};
+
+const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
+const VALID_FONT_IDS = new Set<FontId>(FONT_CATALOG.map((f) => f.id));
+
+function normalizeSavedSession(raw: unknown): SavedAuthSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as { access_token?: unknown; refresh_token?: unknown };
+  if (
+    typeof candidate.access_token === 'string' &&
+    candidate.access_token.length > 0 &&
+    typeof candidate.refresh_token === 'string' &&
+    candidate.refresh_token.length > 0
+  ) {
+    return {
+      access_token: candidate.access_token,
+      refresh_token: candidate.refresh_token,
+    };
+  }
+  return null;
+}
+
+export function normalizeAppConfig(raw: unknown): AppUserConfig {
+  const input =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const fontId =
+    typeof input.fontId === 'string' && VALID_FONT_IDS.has(input.fontId as FontId)
+      ? (input.fontId as FontId)
+      : DEFAULT_APP_CONFIG.fontId;
+
+  const clampVol = (v: unknown, fallback: number) => {
+    const n = typeof v === 'number' ? v : Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(1, Math.max(0, n));
+  };
+
+  return {
+    fontId,
+    rememberMe:
+      typeof input.rememberMe === 'boolean' ? input.rememberMe : DEFAULT_APP_CONFIG.rememberMe,
+    savedSession: normalizeSavedSession(input.savedSession),
+    notificationSoundPreset:
+      typeof input.notificationSoundPreset === 'string'
+        ? input.notificationSoundPreset
+        : DEFAULT_APP_CONFIG.notificationSoundPreset,
+    notificationSoundVolume: clampVol(
+      input.notificationSoundVolume,
+      DEFAULT_APP_CONFIG.notificationSoundVolume,
+    ),
+    notificationCustomSoundUrl:
+      typeof input.notificationCustomSoundUrl === 'string'
+        ? input.notificationCustomSoundUrl
+        : DEFAULT_APP_CONFIG.notificationCustomSoundUrl,
+    buttonSoundPreset:
+      typeof input.buttonSoundPreset === 'string'
+        ? input.buttonSoundPreset
+        : DEFAULT_APP_CONFIG.buttonSoundPreset,
+    buttonCustomSoundUrl:
+      typeof input.buttonCustomSoundUrl === 'string'
+        ? input.buttonCustomSoundUrl
+        : DEFAULT_APP_CONFIG.buttonCustomSoundUrl,
+    sendSoundPreset:
+      typeof input.sendSoundPreset === 'string'
+        ? input.sendSoundPreset
+        : DEFAULT_APP_CONFIG.sendSoundPreset,
+    sendCustomSoundUrl:
+      typeof input.sendCustomSoundUrl === 'string'
+        ? input.sendCustomSoundUrl
+        : DEFAULT_APP_CONFIG.sendCustomSoundUrl,
+    receiveSoundPreset:
+      typeof input.receiveSoundPreset === 'string'
+        ? input.receiveSoundPreset
+        : DEFAULT_APP_CONFIG.receiveSoundPreset,
+    receiveCustomSoundUrl:
+      typeof input.receiveCustomSoundUrl === 'string'
+        ? input.receiveCustomSoundUrl
+        : DEFAULT_APP_CONFIG.receiveCustomSoundUrl,
+    soundMasterVolume: clampVol(input.soundMasterVolume, DEFAULT_APP_CONFIG.soundMasterVolume),
+    desktopNotificationsEnabled:
+      typeof input.desktopNotificationsEnabled === 'boolean'
+        ? input.desktopNotificationsEnabled
+        : DEFAULT_APP_CONFIG.desktopNotificationsEnabled,
+    minimizeToTray:
+      typeof input.minimizeToTray === 'boolean'
+        ? input.minimizeToTray
+        : DEFAULT_APP_CONFIG.minimizeToTray,
+    disableVisualAttacks:
+      typeof input.disableVisualAttacks === 'boolean'
+        ? input.disableVisualAttacks
+        : DEFAULT_APP_CONFIG.disableVisualAttacks,
+    audioDucking:
+      typeof input.audioDucking === 'boolean'
+        ? input.audioDucking
+        : DEFAULT_APP_CONFIG.audioDucking,
+    disabledEffectIds: Array.isArray(input.disabledEffectIds)
+      ? input.disabledEffectIds.filter((id): id is string => typeof id === 'string')
+      : [...DEFAULT_APP_CONFIG.disabledEffectIds],
+    streamerMode:
+      typeof input.streamerMode === 'boolean'
+        ? input.streamerMode
+        : DEFAULT_APP_CONFIG.streamerMode,
+    enableEntranceBanner:
+      typeof input.enableEntranceBanner === 'boolean'
+        ? input.enableEntranceBanner
+        : DEFAULT_APP_CONFIG.enableEntranceBanner,
+  };
+}
+
+function readLocalConfig(): AppUserConfig {
+  try {
+    const raw = localStorage.getItem(APP_CONFIG_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_APP_CONFIG };
+    return normalizeAppConfig(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_APP_CONFIG };
+  }
+}
+
+function writeLocalConfig(config: AppUserConfig): void {
+  try {
+    localStorage.setItem(APP_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getFontOption(fontId: string): FontOption {
+  return FONT_CATALOG.find((f) => f.id === fontId) ?? FONT_CATALOG[0];
+}
+
+export function applyFont(fontId: FontId): FontOption {
+  const option = getFontOption(fontId);
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--font-ui', option.cssFamily);
+  }
+  return option;
+}
+
+export function getAppConfig(): AppUserConfig {
+  return readLocalConfig();
+}
+
+export async function loadAppConfig(): Promise<AppUserConfig> {
+  const local = readLocalConfig();
+  const electronApi = typeof window !== 'undefined' ? window.squadElectron : undefined;
+  if (electronApi?.getConfig) {
+    try {
+      const remote = await electronApi.getConfig();
+      const merged = normalizeAppConfig({ ...local, ...remote });
+      writeLocalConfig(merged);
+      return merged;
+    } catch {
+      return local;
+    }
+  }
+  return local;
+}
+
+export async function saveAppConfig(patch: Partial<AppUserConfig>): Promise<AppUserConfig> {
+  const current = readLocalConfig();
+  const next = normalizeAppConfig({ ...current, ...patch });
+  writeLocalConfig(next);
+
+  const electronApi = typeof window !== 'undefined' ? window.squadElectron : undefined;
+  if (electronApi?.setConfig) {
+    try {
+      await electronApi.setConfig(patch as Record<string, unknown>);
+    } catch {
+      // Ignore Electron IPC error, localStorage cache is already updated
+    }
+  }
+  return next;
+}
+
+export async function getSavedSession(): Promise<SavedAuthSession | null> {
+  const electronApi = typeof window !== 'undefined' ? window.squadElectron : undefined;
+  if (electronApi?.getSavedSession) {
+    try {
+      const remote = normalizeSavedSession(await electronApi.getSavedSession());
+      if (remote) return remote;
+    } catch {
+      // Fall back to local config
+    }
+  }
+  return readLocalConfig().savedSession;
+}
+
+export async function saveAuthSession(session: SavedAuthSession | null): Promise<void> {
+  const normalized = normalizeSavedSession(session);
+  await saveAppConfig({ savedSession: normalized });
+
+  const electronApi = typeof window !== 'undefined' ? window.squadElectron : undefined;
+  if (electronApi?.setSavedSession) {
+    try {
+      await electronApi.setSavedSession(normalized);
+    } catch {
+      // Ignore Electron IPC error
+    }
+  }
+}
+
+export async function clearAuthSession(): Promise<void> {
+  await saveAppConfig({ savedSession: null });
+
+  const electronApi = typeof window !== 'undefined' ? window.squadElectron : undefined;
+  if (electronApi?.clearSavedSession) {
+    try {
+      await electronApi.clearSavedSession();
+    } catch {
+      // Ignore Electron IPC error
+    }
+  }
+}

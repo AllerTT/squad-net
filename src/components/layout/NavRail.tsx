@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { MessageSquare, Gamepad2, Music, User, Settings } from 'lucide-react';
+import type { UserStatus } from '../../types/domain';
+import type { TabId } from '../../types/navigation';
+
+interface NavRailProps {
+  activeTab: TabId;
+  onTabChange: (tab: TabId) => void;
+  unreadCount: number;
+  userHandle: string;
+  userStatus: string;
+  userStatusId?: UserStatus;
+  onStatusChange?: (status: UserStatus) => void;
+  userAvatarUrl?: string | null;
+}
+
+const STATUS_OPTIONS: Array<{
+  id: UserStatus;
+  label: string;
+  dotClass: string;
+  textClass: string;
+}> = [
+  { id: 'online', label: 'В СЕТИ', dotClass: 'bg-[#84CC16]', textClass: 'text-[#84CC16]' },
+  {
+    id: 'away',
+    label: 'ПРОПАЛ / УСНУЛ',
+    dotClass: 'bg-[#FB923C]',
+    textClass: 'text-[#FB923C]',
+  },
+  { id: 'dnd', label: 'НЕ БЕСПОКОИТЬ', dotClass: 'bg-red-500', textClass: 'text-red-400' },
+  {
+    id: 'invisible',
+    label: 'НЕВИДИМКА',
+    dotClass: 'bg-[#52525B] ring-1 ring-[#A1A1AA]',
+    textClass: 'text-[#A1A1AA]',
+  },
+  { id: 'offline', label: 'НЕ В СЕТИ', dotClass: 'bg-[#71717A]', textClass: 'text-[#71717A]' },
+];
+
+interface NavItem {
+  id: TabId;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'chats', label: 'Чаты', icon: MessageSquare },
+  { id: 'games', label: 'Игры и ИИ', icon: Gamepad2 },
+  { id: 'music', label: 'Музыка', icon: Music },
+  { id: 'profile', label: 'Профиль', icon: User },
+  { id: 'settings', label: 'Настройки', icon: Settings },
+];
+
+export function NavRail({
+  activeTab,
+  onTabChange,
+  unreadCount,
+  userHandle,
+  userStatus,
+  userStatusId,
+  onStatusChange,
+  userAvatarUrl,
+}: NavRailProps) {
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const statusContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (statusContainerRef.current && !statusContainerRef.current.contains(e.target as Node)) {
+        setStatusMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStatusMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [statusMenuOpen]);
+
+  const statusDotClass =
+    userStatus === 'НЕ В СЕТИ'
+      ? 'bg-[#71717A]'
+      : userStatus === 'НЕВИДИМКА'
+        ? 'bg-[#52525B] ring-1 ring-[#A1A1AA]'
+        : userStatus === 'ОТОШЁЛ' || userStatus === 'ПРОПАЛ / УСНУЛ'
+          ? 'bg-[#FB923C]'
+          : userStatus === 'НЕ БЕСПОКОИТЬ'
+            ? 'bg-red-500'
+            : 'bg-[#84CC16]';
+
+  const statusTextClass =
+    userStatus === 'НЕ В СЕТИ'
+      ? 'text-[#71717A]'
+      : userStatus === 'НЕВИДИМКА'
+        ? 'text-[#A1A1AA]'
+        : userStatus === 'ОТОШЁЛ' || userStatus === 'ПРОПАЛ / УСНУЛ'
+          ? 'text-[#FB923C]'
+          : userStatus === 'НЕ БЕСПОКОИТЬ'
+            ? 'text-red-400'
+            : 'text-[#84CC16]';
+  return (
+    <aside className="w-[92px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col items-center justify-between py-3 px-2 select-none">
+      <nav aria-label="Основная навигация" className="w-full flex flex-col gap-2">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          const showBadge = item.id === 'chats' && unreadCount > 0;
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onTabChange(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative w-full py-2.5 px-1.5 rounded-lg border flex flex-col items-center justify-center gap-1.5 transition-all ${
+                isActive
+                  ? 'bg-[#84CC16] text-[#141417] border-[#84CC16] shadow-[0_0_16px_rgba(132,204,22,0.25)] font-semibold'
+                  : 'bg-[#1E1E22] text-[#A1A1AA] border-[#2E2E34] hover:text-[#F4F4F5] hover:bg-[#242429] hover:border-[#3F3F46]'
+              }`}
+            >
+              {isActive && !showBadge && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#141417]" />
+              )}
+              {showBadge && (
+                <span
+                  className={`absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full font-mono text-[10px] font-bold flex items-center justify-center ${
+                    isActive
+                      ? 'bg-[#141417] text-[#84CC16]'
+                      : 'bg-[#FB923C] text-[#141417]'
+                  }`}
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+              <Icon className="w-5 h-5" />
+              <span className="text-[11px] leading-tight text-center">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div ref={statusContainerRef} className="relative w-full pt-3 border-t border-[#2E2E34]">
+        <button
+          type="button"
+          aria-label="Статус пользователя"
+          aria-expanded={statusMenuOpen}
+          onClick={() => setStatusMenuOpen((prev) => !prev)}
+          className="w-full flex flex-col items-center gap-1 text-center rounded-md p-1 transition-colors hover:bg-[#242429]"
+        >
+          <div className="w-8 h-8 rounded-md bg-[#242429] border border-[#2E2E34] flex items-center justify-center relative">
+            {userAvatarUrl ? (
+              <img
+                src={userAvatarUrl}
+                alt={userHandle}
+                className="w-full h-full rounded-md object-cover"
+              />
+            ) : (
+              <User className="w-4 h-4 text-[#A1A1AA]" />
+            )}
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#18181B] ${statusDotClass}`}
+            />
+          </div>
+          <span className="font-mono text-[10px] text-[#71717A] uppercase">ЮЗЕР:</span>
+          <span className="font-mono text-[10px] text-[#F4F4F5] font-medium truncate max-w-full">
+            {userHandle}
+          </span>
+          <span className={`font-mono text-[9px] uppercase leading-tight ${statusTextClass}`}>
+            [{userStatus}]
+          </span>
+        </button>
+
+        {statusMenuOpen && (
+          <div
+            aria-label="Выбор статуса"
+            className="absolute left-full bottom-0 ml-2 z-50 w-52 border border-[#2E2E34] bg-[#18181B] p-1.5 shadow-2xl"
+          >
+            <div className="mb-1 border-b border-[#2E2E34] px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+              [ СТАТУС ОПЕРАТОРА ]
+            </div>
+            <div className="space-y-1">
+              {STATUS_OPTIONS.map((opt) => {
+                const active =
+                  userStatusId === opt.id || (!userStatusId && userStatus === opt.label);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onStatusChange?.(opt.id);
+                      setStatusMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2 border px-2 py-1.5 text-left font-mono text-[11px] transition-colors ${
+                      active
+                        ? 'border-[#84CC16] bg-[#242429] text-[#F4F4F5]'
+                        : 'border-transparent text-[#A1A1AA] hover:border-[#2E2E34] hover:bg-[#1E1E22] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${opt.dotClass}`} />
+                    <span className={active ? opt.textClass : undefined}>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
