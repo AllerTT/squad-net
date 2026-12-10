@@ -42,6 +42,7 @@ jobs:
 
       - name: Build Electron package
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}        # ← ВОТ ЭТА СТРОКА решает проблему
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_WORKER_URL: ${{ secrets.VITE_WORKER_URL }}
@@ -49,6 +50,7 @@ jobs:
         run: npm run ${{ matrix.npm_script }}
 
       - name: Upload build artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: squad-net-${{ matrix.platform }}
@@ -59,17 +61,3 @@ jobs:
             release/*.blockmap
             release/latest*.yml
           if-no-files-found: warn
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          files: |
-            release/*.exe
-            release/*.AppImage
-            release/*.deb
-            release/*.blockmap
-            release/latest*.yml
-          fail_on_unmatched_files: false
