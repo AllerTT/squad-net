@@ -1,6 +1,6 @@
 {
   "name": "squad-net",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "private": true,
   "description": "SQUAD_NET — тактический игровой мессенджер, мини-игры с ИИ и музыкальный хаб",
   "author": "SQUAD_NET <dev@squadnet.local>",
