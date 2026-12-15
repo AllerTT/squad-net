@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthModal } from './components/auth/AuthModal';
 import { ChatsView } from './components/chats/ChatsView';
 import { IncomingVoiceInviteBanner } from './components/chats/VoiceChannelPanel';
@@ -112,6 +112,7 @@ export function App() {
   const [externalVoiceInvite, setExternalVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [updaterState, setUpdaterState] = useState<UpdaterBannerState>(INITIAL_UPDATER_STATE);
   const [updaterDownloadUrl, setUpdaterDownloadUrl] = useState<string | null>(null);
+  const explicitLogoutRef = useRef(false);
 
   const voice = useVoiceChannel({
     userId: currentUser?.id ?? '',
@@ -451,14 +452,28 @@ export function App() {
         }
 
         const { data: sessionData } = await supabase.auth.getSession();
-        if (!sessionData.session && config.rememberMe) {
+        if (
+          sessionData.session?.access_token &&
+          sessionData.session?.refresh_token &&
+          config.rememberMe
+        ) {
+          void saveAuthSession({
+            access_token: sessionData.session.access_token,
+            refresh_token: sessionData.session.refresh_token,
+          });
+        } else if (!sessionData.session && config.rememberMe) {
           const savedSession = config.savedSession ?? (await getSavedSession());
           if (savedSession?.access_token && savedSession?.refresh_token) {
             const { data: restored, error: setSessionError } = await supabase.auth.setSession({
               access_token: savedSession.access_token,
               refresh_token: savedSession.refresh_token,
             });
-            if (setSessionError || !restored.user) {
+            if (restored.session?.access_token && restored.session?.refresh_token) {
+              void saveAuthSession({
+                access_token: restored.session.access_token,
+                refresh_token: restored.session.refresh_token,
+              });
+            } else if (setSessionError && !/network|fetch|timeout/i.test(setSessionError.message)) {
               void clearAuthSession();
             }
           }
@@ -491,13 +506,37 @@ export function App() {
 
     const sub = supabase?.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
-        setCurrentUser(null);
+        if (explicitLogoutRef.current) {
+          explicitLogoutRef.current = false;
+          setCurrentUser(null);
+          return;
+        }
+        // Recover silently if Supabase emitted SIGNED_OUT during a transient refresh hiccup
+        void (async () => {
+          const cfg = getAppConfig();
+          const saved = cfg.rememberMe ? (cfg.savedSession ?? (await getSavedSession())) : null;
+          if (saved?.access_token && saved?.refresh_token && supabase) {
+            const { data } = await supabase.auth.setSession({
+              access_token: saved.access_token,
+              refresh_token: saved.refresh_token,
+            });
+            if (data.session?.access_token && data.session?.refresh_token) {
+              void saveAuthSession({
+                access_token: data.session.access_token,
+                refresh_token: data.session.refresh_token,
+              });
+              return;
+            }
+          }
+          setCurrentUser(null);
+        })();
       } else if (
         (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') &&
         session?.access_token &&
         session?.refresh_token &&
         getAppConfig().rememberMe
       ) {
+        explicitLogoutRef.current = false;
         void saveAuthSession({
           access_token: session.access_token,
           refresh_token: session.refresh_token,
@@ -581,6 +620,7 @@ export function App() {
   );
 
   const handleLogout = useCallback(async () => {
+    explicitLogoutRef.current = true;
     await authService.logout();
     setLocalStatus(null);
     setCurrentUser(null);

@@ -17,6 +17,35 @@ export interface SharedGameSummary {
   ownedByAll: boolean;
 }
 
+const KNOWN_TITLE_TO_APPID: Record<string, number> = {
+  'dota 2': 570,
+  dota2: 570,
+  'counter-strike 2': 730,
+  'counter strike 2': 730,
+  cs2: 730,
+  'cs 2': 730,
+  csgo: 730,
+  'cs:go': 730,
+  'grand theft auto v': 271590,
+  'gta 5': 271590,
+  'gta v': 271590,
+  'pubg: battlegrounds': 578080,
+  pubg: 578080,
+};
+
+function resolveGameGroupKey(rawTitle: string, steamAppId?: number | null): string {
+  const normalized = rawTitle
+    .toLowerCase()
+    .replace(/[™®©]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const resolvedAppId = steamAppId || KNOWN_TITLE_TO_APPID[normalized] || null;
+  if (resolvedAppId) {
+    return `appid:${resolvedAppId}`;
+  }
+  return `title:${normalized}`;
+}
+
 /**
  * Aggregates and ranks games owned by the selected squad members.
  * Games owned by all selected members are ranked first, then by owner count descending.
@@ -48,7 +77,7 @@ export function computeSharedGames(
       continue;
     }
 
-    const normalized = rawTitle.toLowerCase().replace(/\s+/g, ' ');
+    const normalized = resolveGameGroupKey(rawTitle, entry.steam_appid);
     const existing = byNormalized.get(normalized);
     if (existing) {
       existing.owners.add(entry.user_id);

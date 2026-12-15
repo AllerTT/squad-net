@@ -25,9 +25,11 @@ export interface AiResult {
 
 const GEMINI_MODELS = [
   'gemini-3-flash-preview',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
   'gemini-flash-latest',
-  'gemini-3.5-flash',
-  'gemma-4-31b-it',
+  'gemma-3-27b-it',
 ];
 
 async function callGemini(
@@ -68,7 +70,7 @@ async function callGemini(
 
     if (!response.ok) {
       lastStatus = response.status;
-      if ([404, 500, 502, 503, 504].includes(response.status)) {
+      if ([404, 429, 500, 502, 503, 504].includes(response.status)) {
         continue;
       }
       throw new Error(`Gemini HTTP ${response.status}`);

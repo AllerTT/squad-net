@@ -145,7 +145,7 @@ describe('callFreeAiWithFallback', () => {
       fetchMock as unknown as typeof fetch,
     );
 
-    expect(calls).toEqual(['gemini', 'groq', 'openrouter']);
+    expect(Array.from(new Set(calls))).toEqual(['gemini', 'groq', 'openrouter']);
     expect(result.provider).toBe('openrouter');
     expect(result.text).toBe('Ответ от OpenRouter');
   });
@@ -187,5 +187,20 @@ describe('callFreeAiWithFallback', () => {
         fetchMock as unknown as typeof fetch,
       ),
     ).rejects.toThrow(/провайдер/i);
+  });
+
+  it('merges CS 2 / Counter-Strike 2 and Dota 2 aliases by steam_appid into 2/2', () => {
+    const games = [
+      { user_id: 'u1', title: 'Counter-Strike 2', steam_appid: 730 },
+      { user_id: 'u2', title: 'CS 2', steam_appid: null },
+      { user_id: 'u1', title: 'Dota 2', steam_appid: 570 },
+      { user_id: 'u2', title: 'Dota2', steam_appid: null },
+    ];
+    const summary = computeSharedGames(games, ['u1', 'u2']);
+    expect(summary).toHaveLength(2);
+    expect(summary[0].ownerCount).toBe(2);
+    expect(summary[0].ownedByAll).toBe(true);
+    expect(summary[1].ownerCount).toBe(2);
+    expect(summary[1].ownedByAll).toBe(true);
   });
 });
