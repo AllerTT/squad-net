@@ -43,6 +43,7 @@ jobs:
       - name: Build Electron package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}        # ← ВОТ ЭТА СТРОКА решает проблему
+          CSC_IDENTITY_AUTO_DISCOVERY: false
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_WORKER_URL: ${{ secrets.VITE_WORKER_URL }}

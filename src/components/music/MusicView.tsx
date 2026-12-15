@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  ArrowLeft,
   BookmarkPlus,
   Disc3,
   Link2,
@@ -15,8 +16,9 @@ import {
 } from 'lucide-react';
 import type { ListenTogetherMode } from '../../hooks/useAudioPlayer';
 import { isSupabaseConfigured } from '../../lib/supabase';
+import { friendsService } from '../../services/friendsService';
 import { musicService, trackToPlayerTrack } from '../../services/musicService';
-import type { Playlist, Track } from '../../types/domain';
+import type { Playlist, Profile, Track } from '../../types/domain';
 import type { PlayerTrack } from '../../types/navigation';
 
 export interface MusicViewProps {
@@ -64,6 +66,8 @@ export function MusicView({
   const [libraryFilter, setLibraryFilter] = useState('');
   const [myTracks, setMyTracks] = useState<Track[]>([]);
   const [friendsTracks, setFriendsTracks] = useState<Track[]>([]);
+  const [friendProfiles, setFriendProfiles] = useState<Profile[]>([]);
+  const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
 
@@ -96,14 +100,20 @@ export function MusicView({
     if (!userId || !isSupabaseConfigured()) return;
     setLoadingLibrary(true);
     try {
-      const [mine, friends, lists] = await Promise.all([
+      const [mine, friends, lists, friendships] = await Promise.all([
         musicService.listMyTracks(userId),
         musicService.listFriendsTracks(userId),
         musicService.listPlaylists(userId),
+        friendsService.listFriends(userId).catch(() => []),
       ]);
+      const acceptedProfiles = friendships
+        .filter((f) => f.status === 'accepted')
+        .map((f) => (f.requester_id === userId ? f.addressee : f.requester))
+        .filter((p): p is Profile => Boolean(p));
       setMyTracks(mine);
       setFriendsTracks(friends);
       setPlaylists(lists);
+      setFriendProfiles(acceptedProfiles);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Не удалось загрузить медиатеку');
     } finally {
@@ -343,11 +353,11 @@ export function MusicView({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-1">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setLibraryTab('my')}
-              className={`py-1.5 px-1 rounded border font-mono text-[10px] transition-colors truncate ${
+              className={`flex-1 whitespace-nowrap py-1.5 px-2 rounded border font-mono text-[10px] transition-colors ${
                 libraryTab === 'my'
                   ? 'bg-[#84CC16]/15 border-[#84CC16] text-[#84CC16]'
                   : 'bg-[#1E1E22] border-[#2E2E34] text-[#A1A1AA] hover:text-[#F4F4F5]'
@@ -357,8 +367,11 @@ export function MusicView({
             </button>
             <button
               type="button"
-              onClick={() => setLibraryTab('friends')}
-              className={`py-1.5 px-1 rounded border font-mono text-[10px] transition-colors truncate ${
+              onClick={() => {
+                setLibraryTab('friends');
+                setSelectedFriendId(null);
+              }}
+              className={`flex-1 whitespace-nowrap py-1.5 px-2 rounded border font-mono text-[10px] transition-colors ${
                 libraryTab === 'friends'
                   ? 'bg-[#84CC16]/15 border-[#84CC16] text-[#84CC16]'
                   : 'bg-[#1E1E22] border-[#2E2E34] text-[#A1A1AA] hover:text-[#F4F4F5]'
@@ -369,7 +382,7 @@ export function MusicView({
             <button
               type="button"
               onClick={() => setLibraryTab('playlists')}
-              className={`py-1.5 px-1 rounded border font-mono text-[10px] transition-colors truncate ${
+              className={`flex-1 whitespace-nowrap py-1.5 px-2 rounded border font-mono text-[10px] transition-colors ${
                 libraryTab === 'playlists'
                   ? 'bg-[#84CC16]/15 border-[#84CC16] text-[#84CC16]'
                   : 'bg-[#1E1E22] border-[#2E2E34] text-[#A1A1AA] hover:text-[#F4F4F5]'
@@ -495,75 +508,157 @@ export function MusicView({
 
           {libraryTab === 'friends' &&
             !loadingLibrary &&
-            (filteredFriendsTracks.length === 0 ? (
-              <div className="border border-dashed border-[#2E2E34] rounded p-4 text-center font-mono text-xs text-[#71717A]">
-                Публичных треков друзей пока нет.
-              </div>
-            ) : (
-              filteredFriendsTracks.map((track) => {
-                const isActive = currentTrack?.source_url === track.source_url;
-                const queue = filteredFriendsTracks.map(trackToPlayerTrack);
-                return (
-                  <div
-                    key={track.id}
-                    className={`p-2.5 rounded border transition-colors flex items-center gap-3 ${
-                      isActive
-                        ? 'bg-[#242429] border-[#84CC16]'
-                        : 'bg-[#1E1E22] border-[#2E2E34] hover:border-[#3F3F46]'
-                    }`}
-                  >
+            (() => {
+              if (!selectedFriendId) {
+                const q = libraryFilter.trim().toLowerCase();
+                const visibleFriends = friendProfiles.filter(
+                  (f) =>
+                    !q ||
+                    f.display_name.toLowerCase().includes(q) ||
+                    f.handle.toLowerCase().includes(q),
+                );
+                if (visibleFriends.length === 0) {
+                  return (
+                    <div className="border border-dashed border-[#2E2E34] rounded p-4 text-center font-mono text-xs text-[#71717A]">
+                      {friendProfiles.length === 0
+                        ? 'Добавьте друзей, чтобы видеть их треки.'
+                        : 'Друзья не найдены.'}
+                    </div>
+                  );
+                }
+                return visibleFriends.map((friend) => {
+                  const count = friendsTracks.filter((t) => t.uploader_id === friend.id).length;
+                  return (
+                    <button
+                      key={friend.id}
+                      type="button"
+                      onClick={() => setSelectedFriendId(friend.id)}
+                      className="flex w-full items-center justify-between gap-3 rounded border border-[#2E2E34] bg-[#1E1E22] p-2.5 text-left transition-colors hover:border-[#84CC16]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-[#2E2E34] bg-[#141417] font-mono text-xs font-bold text-[#84CC16]">
+                          {friend.avatar_url ? (
+                            <img
+                              src={friend.avatar_url}
+                              alt={friend.display_name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            (friend.display_name || friend.handle).slice(0, 2).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate font-mono text-xs font-bold text-[#F4F4F5]">
+                            {friend.display_name || `@${friend.handle}`}
+                          </div>
+                          <div className="truncate font-mono text-[10px] text-[#71717A]">
+                            @{friend.handle}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded border border-[#2E2E34] bg-[#141417] px-2 py-0.5 font-mono text-[10px] text-[#84CC16]">
+                        {count} трек.
+                      </span>
+                    </button>
+                  );
+                });
+              }
+
+              const selectedFriend = friendProfiles.find((f) => f.id === selectedFriendId);
+              const selectedFriendTracks = filteredFriendsTracks.filter(
+                (t) => t.uploader_id === selectedFriendId,
+              );
+              const queue = selectedFriendTracks.map(trackToPlayerTrack);
+
+              return (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#2E2E34] pb-2">
                     <button
                       type="button"
-                      onClick={() => onPlayTrack(trackToPlayerTrack(track), queue)}
-                      className="w-9 h-9 shrink-0 rounded bg-[#141417] border border-[#2E2E34] flex items-center justify-center text-[#84CC16] hover:border-[#84CC16]"
-                      aria-label={`Воспроизвести ${track.title}`}
+                      onClick={() => setSelectedFriendId(null)}
+                      className="inline-flex items-center gap-1 rounded border border-[#2E2E34] bg-[#1E1E22] px-2.5 py-1 font-mono text-[10px] font-bold text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]"
                     >
-                      <Play className="w-4 h-4" />
+                      <ArrowLeft className="h-3 w-3" />
+                      [ НАЗАД ]
                     </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="font-mono text-xs font-semibold text-[#F4F4F5] truncate">
-                        {track.title}
-                      </div>
-                      <div className="font-mono text-[11px] text-[#A1A1AA] truncate">
-                        {track.artist} • [{formatDuration(track.duration_sec)}]
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {playlists.length > 0 && (
-                        <select
-                          aria-label={`Добавить ${track.title} в плейлист`}
-                          defaultValue=""
-                          onChange={(e) => {
-                            const plId = e.target.value;
-                            if (plId) {
-                              void handleAddToPlaylist(plId, track);
-                              e.target.value = '';
-                            }
-                          }}
-                          className="h-8 max-w-[90px] rounded border border-[#2E2E34] bg-[#141417] px-1 font-mono text-[10px] text-[#A1A1AA] hover:border-[#84CC16] focus:outline-none"
-                        >
-                          <option value="">+ ПЛ</option>
-                          {playlists.map((pl) => (
-                            <option key={pl.id} value={pl.id}>
-                              {pl.title}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveTrack(track)}
-                        title="Сохранить к себе"
-                        aria-label={`Сохранить ${track.title}`}
-                        className="h-8 px-2 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] text-[#F4F4F5] hover:text-[#84CC16] font-mono text-[10px] flex items-center gap-1 shrink-0"
-                      >
-                        <BookmarkPlus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <span className="truncate font-mono text-xs font-bold text-[#84CC16]">
+                      {selectedFriend
+                        ? selectedFriend.display_name || `@${selectedFriend.handle}`
+                        : 'Треки друга'}
+                    </span>
                   </div>
-                );
-              })
-            ))}
+
+                  {selectedFriendTracks.length === 0 ? (
+                    <div className="border border-dashed border-[#2E2E34] rounded p-4 text-center font-mono text-xs text-[#71717A]">
+                      У этого друга пока нет прикреплённых треков.
+                    </div>
+                  ) : (
+                    selectedFriendTracks.map((track) => {
+                      const isActive = currentTrack?.source_url === track.source_url;
+                      return (
+                        <div
+                          key={track.id}
+                          className={`p-2.5 rounded border transition-colors flex items-center gap-3 ${
+                            isActive
+                              ? 'bg-[#242429] border-[#84CC16]'
+                              : 'bg-[#1E1E22] border-[#2E2E34] hover:border-[#3F3F46]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onPlayTrack(trackToPlayerTrack(track), queue)}
+                            className="w-9 h-9 shrink-0 rounded bg-[#141417] border border-[#2E2E34] flex items-center justify-center text-[#84CC16] hover:border-[#84CC16]"
+                            aria-label={`Воспроизвести ${track.title}`}
+                          >
+                            <Play className="w-4 h-4" />
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-mono text-xs font-semibold text-[#F4F4F5] truncate">
+                              {track.title}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#A1A1AA] truncate">
+                              {track.artist} • [{formatDuration(track.duration_sec)}]
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {playlists.length > 0 && (
+                              <select
+                                aria-label={`Добавить ${track.title} в плейлист`}
+                                defaultValue=""
+                                onChange={(e) => {
+                                  const plId = e.target.value;
+                                  if (plId) {
+                                    void handleAddToPlaylist(plId, track);
+                                    e.target.value = '';
+                                  }
+                                }}
+                                className="h-8 max-w-[90px] rounded border border-[#2E2E34] bg-[#141417] px-1 font-mono text-[10px] text-[#A1A1AA] hover:border-[#84CC16] focus:outline-none"
+                              >
+                                <option value="">+ ПЛ</option>
+                                {playlists.map((pl) => (
+                                  <option key={pl.id} value={pl.id}>
+                                    {pl.title}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveTrack(track)}
+                              title="Сохранить к себе"
+                              aria-label={`Сохранить ${track.title}`}
+                              className="h-8 px-2 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] text-[#F4F4F5] hover:text-[#84CC16] font-mono text-[10px] flex items-center gap-1 shrink-0"
+                            >
+                              <BookmarkPlus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })()}
 
           {libraryTab === 'playlists' && (
             <div className="flex flex-col gap-3">

@@ -7,7 +7,6 @@ import {
   LogOut,
   Music,
   Palette,
-  Save,
   ShoppingBag,
   Upload,
   User,
@@ -16,6 +15,7 @@ import { getEntranceBannerEnabled, setEntranceBannerEnabled } from '../../servic
 import {
   FONT_CATALOG,
   applyFont,
+  applySquareUi,
   getAppConfig,
   saveAppConfig,
   type AppUserConfig,
@@ -144,7 +144,6 @@ export function SettingsView({
     void saveAppConfig(patch);
   };
 
-  const [saving, setSaving] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateCheckText, setUpdateCheckText] = useState<string | null>(null);
   const [updateAvailableVer, setUpdateAvailableVer] = useState<string | null>(null);
@@ -198,22 +197,17 @@ export function SettingsView({
     setTimeout(() => setCopiedFriendId(false), 1800);
   };
 
-  const handleSaveAccount = async () => {
-    setSaving(true);
+  const autoSaveAccountFields = async (patch: Partial<{
+    display_name: string;
+    custom_status: string | null;
+    bio: string | null;
+    active_theme: string;
+  }>) => {
     setErrorMessage(null);
-    setStatusMessage(null);
     try {
-      await onUpdateProfile({
-        display_name: displayName.trim() || profile.display_name,
-        custom_status: customStatus.trim() || null,
-        bio: bio.trim() || null,
-        active_theme: activeTheme,
-      });
-      setStatusMessage('Настройки сохранены в аккаунт');
+      await onUpdateProfile(patch);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Не удалось сохранить настройки');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -322,7 +316,7 @@ export function SettingsView({
     <div className="h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6">
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr]">
         {/* Left category sidebar */}
-        <aside className="flex min-w-0 flex-col border border-[#2E2E34] bg-[#18181B] p-3">
+        <aside className="flex min-w-0 flex-col self-start border border-[#2E2E34] bg-[#18181B] p-3">
           <div>
             <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] px-2 pb-2">
               <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
@@ -455,6 +449,11 @@ export function SettingsView({
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
+                    onBlur={() =>
+                      void autoSaveAccountFields({
+                        display_name: displayName.trim() || profile.display_name,
+                      })
+                    }
                     className="w-full border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] focus:border-[#84CC16] focus:outline-none"
                   />
                 </div>
@@ -467,6 +466,11 @@ export function SettingsView({
                     type="text"
                     value={customStatus}
                     onChange={(e) => setCustomStatus(e.target.value)}
+                    onBlur={() =>
+                      void autoSaveAccountFields({
+                        custom_status: customStatus.trim() || null,
+                      })
+                    }
                     placeholder="Например: В рейде до 23:00"
                     className="mb-2 w-full border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
                   />
@@ -474,6 +478,11 @@ export function SettingsView({
                     type="text"
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
+                    onBlur={() =>
+                      void autoSaveAccountFields({
+                        bio: bio.trim() || null,
+                      })
+                    }
                     placeholder="Короткое описание профиля"
                     className="w-full border border-[#2E2E34] bg-[#242429] px-3 py-1.5 font-mono text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
                   />
@@ -625,7 +634,10 @@ export function SettingsView({
                       <button
                         key={theme.id}
                         type="button"
-                        onClick={() => setActiveTheme(theme.id)}
+                        onClick={() => {
+                          setActiveTheme(theme.id);
+                          void autoSaveAccountFields({ active_theme: theme.id });
+                        }}
                         className={`border px-2 py-2 font-mono text-[10px] transition-colors ${
                           activeTheme === theme.id
                             ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
@@ -663,6 +675,41 @@ export function SettingsView({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Квадратный интерфейс (без скруглений)
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Убирает скругления у кнопок, бейджей, ползунков громкости и перемотки
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Квадратный интерфейс"
+                    aria-checked={soundConfig.squareUi}
+                    onClick={() => {
+                      const next = !soundConfig.squareUi;
+                      applySquareUi(next);
+                      updateAppCfg({ squareUi: next });
+                    }}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      soundConfig.squareUi
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        soundConfig.squareUi
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
                 </div>
 
                 <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
@@ -973,16 +1020,6 @@ export function SettingsView({
                   </div>
                 </div>
               </div>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveAccount()}
-                className="inline-flex items-center justify-center gap-2 bg-[#84CC16] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-[#141417] transition-colors hover:bg-[#a3e635] disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? 'СОХРАНЕНИЕ...' : '[ СОХРАНИТЬ В АККАУНТ ]'}
-              </button>
             </div>
 
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">

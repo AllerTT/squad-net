@@ -115,6 +115,7 @@ export interface AppUserConfig {
   visualizerGlow: boolean;
   mediaKeysEnabled: boolean;
   mediaOsdOpacity: number;
+  squareUi: boolean;
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -150,6 +151,7 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   visualizerGlow: true,
   mediaKeysEnabled: true,
   mediaOsdOpacity: 0.9,
+  squareUi: false,
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -306,6 +308,10 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       1,
       Math.max(0.15, clampVol(input.mediaOsdOpacity, DEFAULT_APP_CONFIG.mediaOsdOpacity)),
     ),
+    squareUi:
+      typeof input.squareUi === 'boolean'
+        ? input.squareUi
+        : DEFAULT_APP_CONFIG.squareUi,
   };
 }
 
@@ -337,6 +343,12 @@ export function applyFont(fontId: FontId): FontOption {
     document.documentElement.style.setProperty('--font-ui', option.cssFamily);
   }
   return option;
+}
+
+export function applySquareUi(enabled: boolean): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('squad-square-ui', enabled);
+  }
 }
 
 export function getAppConfig(): AppUserConfig {

@@ -51,6 +51,35 @@
   background: var(--text-muted);
 }
 
+/* Square UI mode: sharp corners on buttons, badges, inputs, avatars, and range sliders */
+html.squad-square-ui *,
+html.squad-square-ui *::before,
+html.squad-square-ui *::after {
+  border-radius: 0 !important;
+}
+
+html.squad-square-ui input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #2e2e34;
+  height: 6px;
+}
+
+html.squad-square-ui input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 0 !important;
+  background: #84cc16;
+  border: 1px solid #141417;
+  cursor: pointer;
+}
+
+html.squad-square-ui input[type='range'].accent-\[\#FB923C\]::-webkit-slider-thumb {
+  background: #fb923c;
+}
+
 @keyframes squad-screen-shake {
   0%, 100% { transform: translate(0, 0) rotate(0deg); }
   15% { transform: translate(-5px, 3px) rotate(-0.4deg); }

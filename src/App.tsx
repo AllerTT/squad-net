@@ -13,6 +13,7 @@ import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useVoiceChannel, type VoiceInvitePayload } from './hooks/useVoiceChannel';
 import {
   applyFont,
+  applySquareUi,
   clearAuthSession,
   getAppConfig,
   getSavedSession,
@@ -465,6 +466,7 @@ export function App() {
         const config = await loadAppConfig();
         if (!active) return;
         applyFont(config.fontId);
+      applySquareUi(config.squareUi);
         setDisableVisualAttacks(config.disableVisualAttacks);
         setAudioDucking(config.audioDucking);
         setStreamerMode(config.streamerMode);
