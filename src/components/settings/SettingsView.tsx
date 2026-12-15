@@ -131,6 +131,9 @@ export function SettingsView({
   };
 
   const [saving, setSaving] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateCheckText, setUpdateCheckText] = useState<string | null>(null);
+  const [updateAvailableVer, setUpdateAvailableVer] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [syncingSteam, setSyncingSteam] = useState(false);
   const [addingGame, setAddingGame] = useState(false);
@@ -265,6 +268,34 @@ export function SettingsView({
     }
   };
 
+  const handleCheckUpdates = async () => {
+    const updater = window.squadElectron?.updater;
+    if (!updater) {
+      setUpdateCheckText('Доступно только в установленном приложении (.exe / .AppImage)');
+      return;
+    }
+    setCheckingUpdates(true);
+    setUpdateCheckText('Проверка обновлений...');
+    setUpdateAvailableVer(null);
+    try {
+      const res = await updater.check();
+      if (res.available && res.version) {
+        setUpdateAvailableVer(res.version);
+        setUpdateCheckText(`Найдена новая версия v${res.version}!`);
+      } else if (res.error) {
+        setUpdateCheckText(`Ошибка проверки: ${res.error}`);
+      } else {
+        setUpdateCheckText('Установлена последняя версия');
+      }
+    } catch (err) {
+      setUpdateCheckText(
+        err instanceof Error ? err.message : 'Не удалось проверить обновления',
+      );
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
   const cardHighlight = (id: SettingsCategoryId) =>
     activeCategory === id ? 'border-[#84CC16]/70' : 'border-[#2E2E34]';
 
@@ -309,14 +340,38 @@ export function SettingsView({
             </nav>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void onLogout()}
-            className="mt-6 flex w-full items-center justify-center gap-2 border border-red-500/40 bg-red-500/10 px-3 py-2 font-mono text-xs text-red-400 transition-colors hover:bg-red-500/20"
-          >
+          <div className="mt-6 space-y-2 border-t border-[#2E2E34] pt-3">
+            <button
+              type="button"
+              disabled={checkingUpdates}
+              onClick={() => void handleCheckUpdates()}
+              className="flex w-full items-center justify-center gap-2 border border-[#84CC16]/50 bg-[#84CC16]/10 px-3 py-2 font-mono text-xs font-bold text-[#84CC16] transition-colors hover:bg-[#84CC16] hover:text-[#141417] disabled:opacity-50"
+            >
+              {checkingUpdates ? '[ ПРОВЕРКА... ]' : '[ ПРОВЕРИТЬ ОБНОВЛЕНИЯ ]'}
+            </button>
+            {updateCheckText && (
+              <div className="border border-[#2E2E34] bg-[#141417] px-2.5 py-1.5 font-mono text-[10px] text-[#A1A1AA]">
+                <div>{updateCheckText}</div>
+                {updateAvailableVer && (
+                  <button
+                    type="button"
+                    onClick={() => void window.squadElectron?.updater?.download()}
+                    className="mt-1.5 w-full border border-[#FB923C] bg-[#FB923C]/15 px-2 py-1 font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
+                  >
+                    [ СКАЧАТЬ v{updateAvailableVer} ]
+                  </button>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void onLogout()}
+              className="flex w-full items-center justify-center gap-2 border border-red-500/40 bg-red-500/10 px-3 py-2 font-mono text-xs text-red-400 transition-colors hover:bg-red-500/20"
+            >
             <LogOut className="h-3.5 w-3.5" />
             [ ВЫЙТИ ИЗ АККАУНТА ]
           </button>
+          </div>
         </aside>
 
         {/* Right settings grid */}

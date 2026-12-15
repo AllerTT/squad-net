@@ -47,7 +47,12 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_WORKER_URL: ${{ secrets.VITE_WORKER_URL }}
           VITE_INVITE_CODE: ${{ secrets.VITE_INVITE_CODE }}
-        run: npm run ${{ matrix.npm_script }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            npm run ${{ matrix.npm_script }} -- --publish always
+          else
+            npm run ${{ matrix.npm_script }}
+          fi
 
       - name: Upload build artifacts
         if: always()
