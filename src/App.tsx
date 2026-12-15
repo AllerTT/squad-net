@@ -112,6 +112,7 @@ export function App() {
   const [externalVoiceInvite, setExternalVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [updaterState, setUpdaterState] = useState<UpdaterBannerState>(INITIAL_UPDATER_STATE);
   const [updaterDownloadUrl, setUpdaterDownloadUrl] = useState<string | null>(null);
+  const [sessionExpiredReason, setSessionExpiredReason] = useState<string | null>(null);
   const explicitLogoutRef = useRef(false);
 
   const voice = useVoiceChannel({
@@ -516,16 +517,23 @@ export function App() {
           const cfg = getAppConfig();
           const saved = cfg.rememberMe ? (cfg.savedSession ?? (await getSavedSession())) : null;
           if (saved?.access_token && saved?.refresh_token && supabase) {
-            const { data } = await supabase.auth.setSession({
+            const { data, error: restoreErr } = await supabase.auth.setSession({
               access_token: saved.access_token,
               refresh_token: saved.refresh_token,
             });
             if (data.session?.access_token && data.session?.refresh_token) {
+              setSessionExpiredReason(null);
               void saveAuthSession({
                 access_token: data.session.access_token,
                 refresh_token: data.session.refresh_token,
               });
+              return;
             }
+            setSessionExpiredReason(
+              restoreErr?.message || 'Сессия Supabase была отозвана или истекла',
+            );
+          } else {
+            setSessionExpiredReason('Сессия Supabase истекла');
           }
         })();
       } else if (
@@ -535,6 +543,7 @@ export function App() {
         getAppConfig().rememberMe
       ) {
         explicitLogoutRef.current = false;
+        setSessionExpiredReason(null);
         void saveAuthSession({
           access_token: session.access_token,
           refresh_token: session.refresh_token,
@@ -848,6 +857,20 @@ export function App() {
       player={playerProps}
     >
       <div className={activeTab === 'chats' ? 'h-full animate-tab-enter' : 'hidden'}>
+        {sessionExpiredReason && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-500/60 bg-red-500/15 px-4 py-2 font-mono text-xs text-red-300">
+            <span>
+              [ СЕССИЯ ИСТЕКЛА: {sessionExpiredReason} ] — переписка и музыка недоступны до повторного входа.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="border border-red-400 bg-red-500 px-2.5 py-1 text-[10px] font-bold text-[#141417] hover:bg-red-400"
+            >
+              [ ВОЙТИ ЗАНОВО ]
+            </button>
+          </div>
+        )}
         <ChatsView
           currentUser={currentUser}
           disableVisualAttacks={disableVisualAttacks}

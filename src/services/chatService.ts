@@ -132,12 +132,14 @@ export const chatService = {
     }
 
     const client = requireSupabase();
-    const {
-      data: { user },
-      error: authError,
-    } = await client.auth.getUser();
+    const { data: sessionData } = await client.auth.getSession();
+    let user = sessionData.session?.user ?? null;
+    if (!user) {
+      const { data: userData } = await client.auth.getUser();
+      user = userData.user ?? null;
+    }
 
-    if (authError || !user) {
+    if (!user) {
       throw new Error('Требуется авторизация');
     }
 

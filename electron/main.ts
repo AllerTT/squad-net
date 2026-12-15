@@ -367,12 +367,23 @@ function createWindow(): void {
     minWidth: 1024,
     minHeight: 680,
     frame: false,
+    show: false,
     backgroundColor: '#141417',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.reload();
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
