@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   desktopCapturer,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -38,9 +39,14 @@ appState.isQuitting = false;
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
+let osdWindow: BrowserWindow | null = null;
+let osdTimer: ReturnType<typeof setTimeout> | null = null;
 let tray: Tray | null = null;
 let trayIcon: Electron.NativeImage | null = null;
 let minimizeToTrayEnabled = true;
+let mediaKeysEnabled = true;
+let mediaOsdOpacity = 0.9;
+let trayTrackInfo: { title: string; artist: string; isPlaying: boolean } | null = null;
 
 autoUpdater.autoDownload = false;
 
@@ -291,12 +297,38 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
-function createTray(): void {
-  if (tray) return;
-  trayIcon = createRetroTrayIcon();
-  tray = new Tray(trayIcon);
-  tray.setToolTip('SQUAD_NET');
-  const contextMenu = Menu.buildFromTemplate([
+function rebuildTrayMenu(): void {
+  if (!tray) return;
+  if (trayTrackInfo) {
+    tray.setToolTip(`SQUAD_NET // ${trayTrackInfo.artist} — ${trayTrackInfo.title}`);
+  } else {
+    tray.setToolTip('SQUAD_NET');
+  }
+
+  const template: Electron.MenuItemConstructorOptions[] = [];
+  if (trayTrackInfo) {
+    template.push(
+      {
+        label: `🎵 ${trayTrackInfo.artist} — ${trayTrackInfo.title}`,
+        enabled: false,
+      },
+      {
+        label: trayTrackInfo.isPlaying ? '⏸ Пауза' : '▶ Продолжить',
+        click: () => mainWindow?.webContents.send('player:command', 'toggle'),
+      },
+      {
+        label: '⏭ Следующий трек',
+        click: () => mainWindow?.webContents.send('player:command', 'next'),
+      },
+      {
+        label: '⏮ Предыдущий трек',
+        click: () => mainWindow?.webContents.send('player:command', 'prev'),
+      },
+      { type: 'separator' },
+    );
+  }
+
+  template.push(
     {
       label: 'Открыть SQUAD_NET',
       click: () => {
@@ -311,8 +343,15 @@ function createTray(): void {
         app.quit();
       },
     },
-  ]);
-  tray.setContextMenu(contextMenu);
+  );
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function createTray(): void {
+  if (tray) return;
+  trayIcon = createRetroTrayIcon();
+  tray = new Tray(trayIcon);
+  rebuildTrayMenu();
   tray.on('click', () => {
     showMainWindow();
   });
@@ -731,11 +770,133 @@ ipcMain.handle('game:detectRunning', async () => {
   });
 });
 
+async function showTrackOsd(info: {
+  title: string;
+  artist: string;
+  isPlaying: boolean;
+}): Promise<void> {
+  const { workArea } = screen.getPrimaryDisplay();
+  const width = 280;
+  const height = 56;
+  const x = Math.round(workArea.x + workArea.width - width - 16);
+  const y = Math.round(workArea.y + 16);
+
+  if (!osdWindow || osdWindow.isDestroyed()) {
+    osdWindow = new BrowserWindow({
+      width,
+      height,
+      x,
+      y,
+      frame: false,
+      transparent: true,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: false,
+      resizable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    osdWindow.setAlwaysOnTop(true, 'screen-saver');
+    osdWindow.setIgnoreMouseEvents(true, { forward: true });
+    await osdWindow.loadURL(
+      'data:text/html;charset=utf-8,' +
+        encodeURIComponent(
+          '<!doctype html><html><body style="margin:0;padding:0;background:transparent;overflow:hidden;"><div id="osd"></div></body></html>',
+        ),
+    );
+    osdWindow.on('closed', () => {
+      osdWindow = null;
+    });
+  } else {
+    osdWindow.setBounds({ x, y, width, height });
+  }
+
+  const alpha = Math.max(0.15, Math.min(1, Number(mediaOsdOpacity) || 0.9));
+  const statusLabel = info.isPlaying ? '▶ ИГРАЕТ' : '⏸ ПАУЗА';
+  const html = `<div style="opacity:${alpha};font-family:Consolas,monospace;background:rgba(20,20,23,0.94);border:1px solid #84CC16;padding:8px 12px;color:#F4F4F5;">
+    <div style="font-size:9px;font-weight:700;color:#84CC16;letter-spacing:0.06em;">${statusLabel} // SQUAD_NET</div>
+    <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${escapeOverlayHtml(info.artist)} — ${escapeOverlayHtml(info.title)}</div>
+  </div>`;
+
+  await osdWindow.webContents.executeJavaScript(
+    `document.getElementById('osd').innerHTML = ${JSON.stringify(html)};`,
+  );
+  if (!osdWindow.isVisible()) {
+    osdWindow.showInactive();
+  }
+  if (osdTimer) clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => {
+    if (osdWindow && !osdWindow.isDestroyed()) {
+      osdWindow.hide();
+    }
+  }, 2200);
+}
+
+function registerGlobalMediaShortcuts(enabled: boolean): void {
+  globalShortcut.unregisterAll();
+  if (!enabled) return;
+
+  const sendCmd = (cmd: 'toggle' | 'next' | 'prev') => {
+    mainWindow?.webContents.send('player:command', cmd);
+    if (trayTrackInfo) {
+      void showTrackOsd({
+        ...trayTrackInfo,
+        isPlaying: cmd === 'toggle' ? !trayTrackInfo.isPlaying : true,
+      });
+    }
+  };
+
+  try {
+    globalShortcut.register('MediaPlayPause', () => sendCmd('toggle'));
+    globalShortcut.register('MediaNextTrack', () => sendCmd('next'));
+    globalShortcut.register('MediaPreviousTrack', () => sendCmd('prev'));
+  } catch {
+    // Ignore shortcut registration conflicts with OS/other apps
+  }
+}
+
+ipcMain.handle(
+  'tray:updateTrack',
+  (_event, payload: { title: string; artist: string; isPlaying: boolean } | null) => {
+    trayTrackInfo = payload;
+    rebuildTrayMenu();
+    return { ok: true };
+  },
+);
+
+ipcMain.handle(
+  'media:setConfig',
+  (_event, payload: { enabled?: boolean; osdOpacity?: number }) => {
+    if (typeof payload?.enabled === 'boolean') {
+      mediaKeysEnabled = payload.enabled;
+      registerGlobalMediaShortcuts(mediaKeysEnabled);
+    }
+    if (typeof payload?.osdOpacity === 'number' && Number.isFinite(payload.osdOpacity)) {
+      mediaOsdOpacity = Math.min(1, Math.max(0.15, payload.osdOpacity));
+    }
+    return { ok: true };
+  },
+);
+
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
 }
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    showMainWindow();
+  });
+}
+
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.squadnet.app');
   }
@@ -743,11 +904,18 @@ app.whenReady().then(() => {
   if (typeof initialConfig.minimizeToTray === 'boolean') {
     minimizeToTrayEnabled = initialConfig.minimizeToTray;
   }
+  if (typeof initialConfig.mediaKeysEnabled === 'boolean') {
+    mediaKeysEnabled = initialConfig.mediaKeysEnabled;
+  }
+  if (typeof initialConfig.mediaOsdOpacity === 'number') {
+    mediaOsdOpacity = Math.min(1, Math.max(0.15, initialConfig.mediaOsdOpacity));
+  }
   registerMusicProtocol(protocol);
   registerMusicIpc(ipcMain);
   setupAutoUpdater();
   createTray();
   createWindow();
+  registerGlobalMediaShortcuts(mediaKeysEnabled);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -760,6 +928,12 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   appState.isQuitting = true;
+  globalShortcut.unregisterAll();
+  if (osdTimer) clearTimeout(osdTimer);
+  if (osdWindow && !osdWindow.isDestroyed()) {
+    osdWindow.close();
+    osdWindow = null;
+  }
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     overlayWindow.close();
     overlayWindow = null;

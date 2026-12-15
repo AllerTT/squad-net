@@ -71,6 +71,10 @@ export interface AppUserConfig {
   overlayShowAvatars: boolean;
   overlayShowEffects: boolean;
   autoDetectGame: boolean;
+  visualizerPresetId: string;
+  visualizerGlow: boolean;
+  mediaKeysEnabled: boolean;
+  mediaOsdOpacity: number;
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -102,6 +106,10 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   overlayShowAvatars: true,
   overlayShowEffects: true,
   autoDetectGame: true,
+  visualizerPresetId: 'multi_spectrum',
+  visualizerGlow: true,
+  mediaKeysEnabled: true,
+  mediaOsdOpacity: 0.9,
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -242,6 +250,22 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       typeof input.autoDetectGame === 'boolean'
         ? input.autoDetectGame
         : DEFAULT_APP_CONFIG.autoDetectGame,
+    visualizerPresetId:
+      typeof input.visualizerPresetId === 'string'
+        ? input.visualizerPresetId
+        : DEFAULT_APP_CONFIG.visualizerPresetId,
+    visualizerGlow:
+      typeof input.visualizerGlow === 'boolean'
+        ? input.visualizerGlow
+        : DEFAULT_APP_CONFIG.visualizerGlow,
+    mediaKeysEnabled:
+      typeof input.mediaKeysEnabled === 'boolean'
+        ? input.mediaKeysEnabled
+        : DEFAULT_APP_CONFIG.mediaKeysEnabled,
+    mediaOsdOpacity: Math.min(
+      1,
+      Math.max(0.15, clampVol(input.mediaOsdOpacity, DEFAULT_APP_CONFIG.mediaOsdOpacity)),
+    ),
   };
 }
 

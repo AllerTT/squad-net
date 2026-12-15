@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthModal } from './components/auth/AuthModal';
 import { ChatsView } from './components/chats/ChatsView';
 import { IncomingVoiceInviteBanner } from './components/chats/VoiceChannelPanel';
@@ -132,7 +132,7 @@ export function App() {
   }, [activeIncomingInvite, streamerMode]);
 
   const {
-    playerProps,
+    playerProps: rawPlayerProps,
     currentTrack,
     listenTogetherMode,
     listenerPaused,
@@ -144,6 +144,46 @@ export function App() {
     audioError,
     clearAudioError,
   } = useAudioPlayer(currentUser?.id ?? null, activeRoomId);
+
+  const playerProps = useMemo(() => {
+    const cfg = getAppConfig();
+    const activeVisPurchases = myPurchases.filter(
+      (p) => !disabledEffectIds.includes(p.id) && Date.parse(p.expires_at) > Date.now(),
+    );
+    const hasGlowPurchase = activeVisPurchases.some((p) => p.item_id === 'vis_glow');
+    const hasBassPulse = activeVisPurchases.some((p) => p.item_id === 'vis_bass_pulse');
+    return {
+      ...rawPlayerProps,
+      visualizerPresetId: cfg.visualizerPresetId,
+      visualizerGlow: cfg.visualizerGlow || hasGlowPurchase,
+      bassPulseEnabled: hasBassPulse,
+    };
+  }, [rawPlayerProps, myPurchases, disabledEffectIds]);
+
+  // Smart tray track tooltip + global media keys listener
+  useEffect(() => {
+    const api = window.squadElectron;
+    if (!api?.updateTrayTrack) return;
+    if (!playerProps.track) {
+      void api.updateTrayTrack(null);
+      return;
+    }
+    void api.updateTrayTrack({
+      title: playerProps.track.title,
+      artist: playerProps.track.artist,
+      isPlaying: playerProps.isPlaying,
+    });
+  }, [playerProps.track, playerProps.isPlaying]);
+
+  useEffect(() => {
+    const api = window.squadElectron;
+    if (!api?.onPlayerCommand) return;
+    return api.onPlayerCommand((cmd) => {
+      if (cmd === 'toggle') playerProps.onTogglePlay();
+      else if (cmd === 'next') playerProps.onNext?.();
+      else if (cmd === 'prev') playerProps.onPrev?.();
+    });
+  }, [playerProps]);
 
   const handleToggleDisableVisualAttacks = useCallback((value: boolean) => {
     setDisableVisualAttacks(value);

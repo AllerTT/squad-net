@@ -237,7 +237,8 @@ export type ShopCategory =
   | 'self_challenge_pass'
   | 'entrance_banner'
   | 'custom_title'
-  | 'title_style';
+  | 'title_style'
+  | 'visualizer_fx';
 
 export interface PtsLedgerEntry {
   id: string;

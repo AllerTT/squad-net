@@ -83,6 +83,9 @@ export function useAudioPlayer(
   const [listenerPaused, setListenerPaused] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const freqBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const listenerPausedRef = useRef(false);
   const latestHostSyncRef = useRef<DjSyncPayload | null>(null);
@@ -154,8 +157,42 @@ export function useAudioPlayer(
       }
 
       if (audio.src !== playbackUrl) {
+        if (
+          playbackUrl.startsWith('squad-audio://') ||
+          playbackUrl.startsWith('blob:') ||
+          playbackUrl.startsWith('data:')
+        ) {
+          audio.crossOrigin = 'anonymous';
+        } else {
+          audio.removeAttribute('crossorigin');
+        }
         audio.src = playbackUrl;
         audio.load();
+      }
+
+      if (shouldPlay && !analyserRef.current) {
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const source = ctx.createMediaElementSource(audio);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 128;
+            analyser.smoothingTimeConstant = 0.78;
+            source.connect(analyser);
+            analyser.connect(ctx.destination);
+            audioCtxRef.current = ctx;
+            analyserRef.current = analyser;
+            freqBufferRef.current = new Uint8Array(analyser.frequencyBinCount);
+          }
+        } catch {
+          // Fallback if AudioContext/MediaElementSource fails
+        }
+      }
+      if (shouldPlay && audioCtxRef.current?.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => {});
       }
 
       if (seekSec > 0) {
@@ -278,6 +315,11 @@ export function useAudioPlayer(
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
       audioRef.current = null;
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+        analyserRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handleNext]);
@@ -576,6 +618,14 @@ export function useAudioPlayer(
     setAudioError(null);
   }, []);
 
+  const getFrequencyData = useCallback((): Uint8Array | null => {
+    const analyser = analyserRef.current;
+    const buf = freqBufferRef.current;
+    if (!analyser || !buf) return null;
+    analyser.getByteFrequencyData(buf);
+    return buf;
+  }, []);
+
   const playerProps: PlayerBarProps = useMemo(
     () => ({
       track: currentTrack,
@@ -595,6 +645,7 @@ export function useAudioPlayer(
       onVolumeChange,
       onToggleMute,
       onSaveTrack,
+      getFrequencyData,
     }),
     [
       currentTrack,
@@ -615,6 +666,7 @@ export function useAudioPlayer(
       onVolumeChange,
       onToggleMute,
       onSaveTrack,
+      getFrequencyData,
     ],
   );
 

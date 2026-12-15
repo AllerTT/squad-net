@@ -23,7 +23,12 @@ import {
   type ScreenResolutionKey,
 } from '../../lib/voiceConfig';
 import { openScreenPopoutWindow } from '../../lib/screenPopout';
-import type { UseVoiceChannelResult, VoiceInvitePayload } from '../../hooks/useVoiceChannel';
+import { supabase } from '../../lib/supabase';
+import type {
+  UseVoiceChannelResult,
+  VoiceInvitePayload,
+  VoiceParticipant,
+} from '../../hooks/useVoiceChannel';
 import type { RoomMember } from '../../types/domain';
 import type { ScreenSourceItem } from '../../types/navigation';
 
@@ -268,8 +273,48 @@ export function VoiceChannelPanel({
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [loadingSources, setLoadingSources] = useState(false);
   const [invitedUserIds, setInvitedUserIds] = useState<Record<string, boolean>>({});
+  const [shareAudio, setShareAudio] = useState(true);
+  const [previewParticipants, setPreviewParticipants] = useState<VoiceParticipant[]>([]);
+  const previewChannelRef = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null);
 
   const isConnectedToThisRoom = voice.isConnected && voice.activeVoiceRoomId === roomId;
+  const displayedParticipants = isConnectedToThisRoom ? voice.participants : previewParticipants;
+
+  useEffect(() => {
+    if (!isOpen || isConnectedToThisRoom || !supabase || !roomId) {
+      if (previewChannelRef.current && supabase) {
+        void supabase.removeChannel(previewChannelRef.current);
+        previewChannelRef.current = null;
+      }
+      setPreviewParticipants([]);
+      return;
+    }
+
+    const ch = supabase.channel(`voice-room:${roomId}`, {
+      config: { presence: { key: `preview-${currentUserId}` } },
+    });
+    previewChannelRef.current = ch;
+    ch.on('presence', { event: 'sync' }, () => {
+      const state = ch.presenceState<VoiceParticipant>();
+      const byUser = new Map<string, VoiceParticipant>();
+      for (const entries of Object.values(state)) {
+        for (const entry of entries) {
+          if (entry && entry.userId) {
+            byUser.set(entry.userId, entry);
+          }
+        }
+      }
+      setPreviewParticipants(Array.from(byUser.values()));
+    });
+    ch.subscribe();
+
+    return () => {
+      if (previewChannelRef.current === ch && supabase) {
+        void supabase.removeChannel(ch);
+        previewChannelRef.current = null;
+      }
+    };
+  }, [isOpen, isConnectedToThisRoom, roomId, currentUserId]);
 
   const participantIds = useMemo(
     () => new Set(voice.participants.map((p) => p.userId)),
@@ -341,7 +386,7 @@ export function VoiceChannelPanel({
   };
 
   const handleStartStream = async () => {
-    await voice.startScreenShare(selectedSourceId, selectedResolution, selectedFps);
+    await voice.startScreenShare(selectedSourceId, selectedResolution, selectedFps, shareAudio);
     setIsScreenSetupOpen(false);
   };
 
@@ -586,7 +631,17 @@ export function VoiceChannelPanel({
                 )}
               </div>
 
-              <div className="mt-3 flex justify-end gap-2">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#2E2E34] pt-2.5">
+                <label className="flex cursor-pointer items-center gap-2 font-mono text-xs text-[#F4F4F5]">
+                  <input
+                    type="checkbox"
+                    checked={shareAudio}
+                    onChange={(e) => setShareAudio(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#84CC16]"
+                  />
+                  <span>Транслировать звук экрана/приложения</span>
+                </label>
+                <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => setIsScreenSetupOpen(false)}
@@ -601,6 +656,7 @@ export function VoiceChannelPanel({
                 >
                   [ НАЧАТЬ СТРИМ ]
                 </button>
+                </div>
               </div>
             </div>
           )}
@@ -617,15 +673,15 @@ export function VoiceChannelPanel({
           {/* Participants Grid */}
           <div>
             <div className="mb-2 font-mono text-[11px] font-bold tracking-wider text-[#A1A1AA]">
-              [ В КАНАЛЕ ({isConnectedToThisRoom ? voice.participants.length : 0}) ]
+              [ В КАНАЛЕ ({displayedParticipants.length}) ]
             </div>
-            {!isConnectedToThisRoom || voice.participants.length === 0 ? (
+            {displayedParticipants.length === 0 ? (
               <div className="border border-dashed border-[#2E2E34] bg-[#141417] px-4 py-6 text-center font-mono text-xs text-[#71717A]">
                 Пока никого нет. Нажмите [ ПОДКЛЮЧИТЬСЯ ], чтобы войти в войс-чат.
               </div>
             ) : (
               <div className="grid gap-2.5 sm:grid-cols-2">
-                {voice.participants.map((p) => {
+                {displayedParticipants.map((p) => {
                   const isSelf = p.userId === currentUserId;
                   const handleLabel = streamerMode ? '@***' : `@${p.handle}`;
                   const volPercent = Math.round((voice.peerVolumes[p.userId] ?? 1) * 100);

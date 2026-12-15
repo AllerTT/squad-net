@@ -35,6 +35,7 @@ import {
   type SoundPresetId,
 } from '../../lib/soundSystem';
 import { requireSupabase } from '../../lib/supabase';
+import { VISUALIZER_PRESETS } from '../../lib/visualizerCatalog';
 import { avatarService, getAvatarDaysLeft } from '../../services/avatarService';
 import type { AvatarHistoryItem, Profile } from '../../types/domain';
 
@@ -854,6 +855,90 @@ export function SettingsView({
                         ))}
                       </select>
                     </label>
+                  </div>
+                </div>
+
+                <div className="space-y-3 border border-[#2E2E34] bg-[#242429] p-3">
+                  <div className="font-mono text-xs font-bold uppercase text-[#84CC16]">
+                    ВИЗУАЛИЗАТОР ПЛЕЕРА И МЕДИА-КЛАВИШИ
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="block space-y-1">
+                      <span className="font-mono text-[10px] text-[#A1A1AA]">
+                        РАСЦВЕТКА ЭКВАЛАЙЗЕРА
+                      </span>
+                      <select
+                        value={soundConfig.visualizerPresetId}
+                        onChange={(e) =>
+                          updateAppCfg({ visualizerPresetId: e.target.value })
+                        }
+                        className="w-full border border-[#2E2E34] bg-[#141417] px-2.5 py-1.5 font-mono text-xs text-[#F4F4F5] focus:border-[#84CC16] focus:outline-none"
+                      >
+                        {VISUALIZER_PRESETS.map((preset) => (
+                          <option key={preset.id} value={preset.id}>
+                            {preset.name} {preset.free ? '(Бесплатно)' : '(Магазин)'}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="flex items-center justify-between font-mono text-[10px] text-[#A1A1AA]">
+                        <span>ПРОЗРАЧНОСТЬ HUD ТРЕКА</span>
+                        <span className="text-[#84CC16]">
+                          {Math.round(soundConfig.mediaOsdOpacity * 100)}%
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={15}
+                        max={100}
+                        value={Math.round(soundConfig.mediaOsdOpacity * 100)}
+                        onChange={(e) => {
+                          const op = Number(e.target.value) / 100;
+                          updateAppCfg({ mediaOsdOpacity: op });
+                          void window.squadElectron?.setMediaKeysConfig?.({
+                            enabled: soundConfig.mediaKeysEnabled,
+                            osdOpacity: op,
+                          });
+                        }}
+                        className="w-full accent-[#84CC16]"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppCfg({ visualizerGlow: !soundConfig.visualizerGlow })
+                      }
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-bold ${
+                        soundConfig.visualizerGlow
+                          ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                          : 'border-[#2E2E34] bg-[#18181B] text-[#71717A]'
+                      }`}
+                    >
+                      {soundConfig.visualizerGlow ? '[✓] ПОДСВЕТКА (GLOW)' : '[ ] ПОДСВЕТКА (GLOW)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !soundConfig.mediaKeysEnabled;
+                        updateAppCfg({ mediaKeysEnabled: next });
+                        void window.squadElectron?.setMediaKeysConfig?.({
+                          enabled: next,
+                          osdOpacity: soundConfig.mediaOsdOpacity,
+                        });
+                      }}
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-bold ${
+                        soundConfig.mediaKeysEnabled
+                          ? 'border-[#FB923C] bg-[#FB923C]/15 text-[#FB923C]'
+                          : 'border-[#2E2E34] bg-[#18181B] text-[#71717A]'
+                      }`}
+                    >
+                      {soundConfig.mediaKeysEnabled
+                        ? '[✓] ГЛОБАЛЬНЫЕ МЕДИА-КЛАВИШИ'
+                        : '[ ] МЕДИА-КЛАВИШИ ВЫКЛ'}
+                    </button>
                   </div>
                 </div>
 

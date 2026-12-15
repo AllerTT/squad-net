@@ -18,19 +18,29 @@ export const SCREEN_FPS_OPTIONS: readonly ScreenFpsOption[] = [30, 60];
 export const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
 export function buildScreenConstraints(
   sourceId?: string | null,
   resolution: ScreenResolutionKey = '720p',
   fps: ScreenFpsOption = 30,
+  shareAudio: boolean = false,
 ): MediaStreamConstraints {
   const preset = SCREEN_RESOLUTIONS[resolution] ?? SCREEN_RESOLUTIONS['720p'];
   const frameRate = fps === 60 ? 60 : 30;
 
   if (sourceId && sourceId.trim().length > 0) {
     return {
-      audio: false,
+      audio: shareAudio
+        ? ({
+            mandatory: {
+              chromeMediaSource: 'desktop',
+              chromeMediaSourceId: sourceId,
+            },
+          } as unknown as MediaTrackConstraints)
+        : false,
       video: {
         mandatory: {
           chromeMediaSource: 'desktop',
@@ -44,7 +54,7 @@ export function buildScreenConstraints(
   }
 
   return {
-    audio: false,
+    audio: shareAudio,
     video: {
       width: { ideal: preset.width },
       height: { ideal: preset.height },

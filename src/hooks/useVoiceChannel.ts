@@ -58,6 +58,7 @@ export interface UseVoiceChannelResult {
     sourceId: string | null,
     resolution?: ScreenResolutionKey,
     fps?: ScreenFpsOption,
+    shareAudio?: boolean,
   ) => Promise<void>;
   stopScreenShare: () => void;
   inviteMemberToVoice: (targetUserId: string) => Promise<void>;
@@ -190,7 +191,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
 
       if (localScreenStreamRef.current) {
         const senders: RTCRtpSender[] = [];
-        for (const track of localScreenStreamRef.current.getVideoTracks()) {
+        for (const track of localScreenStreamRef.current.getTracks()) {
           senders.push(pc.addTrack(track, localScreenStreamRef.current));
         }
         screenSendersRef.current.set(peerId, senders);
@@ -224,8 +225,27 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
         }
       };
 
+      let iceRestarted = false;
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (pc.connectionState === 'connected') {
+          iceRestarted = false;
+        } else if (pc.connectionState === 'disconnected' && !iceRestarted) {
+          iceRestarted = true;
+          try {
+            pc.restartIce?.();
+          } catch {
+            // Ignore
+          }
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          if (pc.connectionState === 'failed' && !iceRestarted) {
+            iceRestarted = true;
+            try {
+              pc.restartIce?.();
+              return;
+            } catch {
+              // Fall through to closePeer
+            }
+          }
           closePeer(peerId);
         }
       };
@@ -291,6 +311,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
         audioContextRef.current = ctx;
 
         const buffer = new Uint8Array(analyser.fftSize);
+        let lastSpeakingSyncAt = 0;
         speakingTimerRef.current = setInterval(() => {
           if (presenceFlagsRef.current.isMuted || presenceFlagsRef.current.isDeafened) {
             if (presenceFlagsRef.current.isSpeaking) {
@@ -307,7 +328,12 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
           }
           const rms = Math.sqrt(sumSq / buffer.length);
           const nextSpeaking = rms > 0.025;
-          if (nextSpeaking !== presenceFlagsRef.current.isSpeaking) {
+          const now = Date.now();
+          if (
+            nextSpeaking !== presenceFlagsRef.current.isSpeaking &&
+            now - lastSpeakingSyncAt >= 250
+          ) {
+            lastSpeakingSyncAt = now;
             presenceFlagsRef.current.isSpeaking = nextSpeaking;
             void syncPresence();
           }
@@ -637,14 +663,21 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
       sourceId: string | null,
       resolution: ScreenResolutionKey = '720p',
       fps: ScreenFpsOption = 30,
+      shareAudio: boolean = true,
     ) => {
       setVoiceError(null);
-      const constraints = buildScreenConstraints(sourceId, resolution, fps);
+      const constraints = buildScreenConstraints(sourceId, resolution, fps, shareAudio);
 
       let screenStream: MediaStream;
       try {
         if (sourceId) {
-          screenStream = await navigator.mediaDevices.getUserMedia(constraints);
+          try {
+            screenStream = await navigator.mediaDevices.getUserMedia(constraints);
+          } catch (firstErr) {
+            if (!shareAudio) throw firstErr;
+            const fallbackConstraints = buildScreenConstraints(sourceId, resolution, fps, false);
+            screenStream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+          }
         } else {
           screenStream = await navigator.mediaDevices.getDisplayMedia(constraints);
         }
@@ -681,7 +714,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
           }
         }
         const nextSenders: RTCRtpSender[] = [];
-        for (const track of screenStream.getVideoTracks()) {
+        for (const track of screenStream.getTracks()) {
           nextSenders.push(pc.addTrack(track, screenStream));
         }
         screenSendersRef.current.set(peerId, nextSenders);
@@ -719,11 +752,16 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     setIncomingVoiceInvite(null);
   }, []);
 
+  const leaveVoiceRef = useRef(leaveVoice);
+  useEffect(() => {
+    leaveVoiceRef.current = leaveVoice;
+  }, [leaveVoice]);
+
   useEffect(() => {
     return () => {
-      void leaveVoice();
+      void leaveVoiceRef.current();
     };
-  }, [leaveVoice]);
+  }, []);
 
   return {
     participants,

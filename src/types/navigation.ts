@@ -31,6 +31,10 @@ export type PlayerBarProps = {
   onVolumeChange: (v: number) => void;
   onToggleMute?: () => void;
   onSaveTrack: () => void;
+  getFrequencyData?: () => Uint8Array | null;
+  visualizerPresetId?: string;
+  visualizerGlow?: boolean;
+  bassPulseEnabled?: boolean;
 };
 
 export type AppShellProps = {
@@ -147,6 +151,16 @@ declare global {
       updateOverlay?: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
       hideOverlay?: () => Promise<{ ok: boolean }>;
       detectRunningGame?: () => Promise<{ gameName: string | null }>;
+      updateTrayTrack?: (payload: {
+        title: string;
+        artist: string;
+        isPlaying: boolean;
+      } | null) => Promise<{ ok: boolean }>;
+      setMediaKeysConfig?: (payload: {
+        enabled: boolean;
+        osdOpacity: number;
+      }) => Promise<{ ok: boolean }>;
+      onPlayerCommand?: (callback: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void;
       updater?: {
         check: () => Promise<UpdaterCheckResult>;
         download: () => Promise<{ ok: boolean; error?: string }>;

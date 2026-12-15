@@ -243,7 +243,7 @@ describe('VoiceChannelPanel', () => {
     fireEvent.click(sourceItem);
 
     fireEvent.click(screen.getByRole('button', { name: /НАЧАТЬ СТРИМ/i }));
-    expect(voice.startScreenShare).toHaveBeenCalledWith('window:12:0', '1080p', 60);
+    expect(voice.startScreenShare).toHaveBeenCalledWith('window:12:0', '1080p', 60, true);
   });
 
   it('lists non-voice room members in invite section and triggers inviteMemberToVoice', async () => {

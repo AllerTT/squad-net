@@ -112,6 +112,16 @@ export interface SquadElectronAPI {
   updateOverlay: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
   hideOverlay: () => Promise<{ ok: boolean }>;
   detectRunningGame: () => Promise<{ gameName: string | null }>;
+  updateTrayTrack: (payload: {
+    title: string;
+    artist: string;
+    isPlaying: boolean;
+  } | null) => Promise<{ ok: boolean }>;
+  setMediaKeysConfig: (payload: {
+    enabled: boolean;
+    osdOpacity: number;
+  }) => Promise<{ ok: boolean }>;
+  onPlayerCommand: (callback: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void;
   updater: {
     check: () => Promise<UpdaterCheckResult>;
     download: () => Promise<{ ok: boolean; error?: string }>;
@@ -140,6 +150,17 @@ const squadElectron: SquadElectronAPI = {
   updateOverlay: (payload: OverlayUpdatePayload) => ipcRenderer.invoke('overlay:update', payload),
   hideOverlay: () => ipcRenderer.invoke('overlay:hide'),
   detectRunningGame: () => ipcRenderer.invoke('game:detectRunning'),
+  updateTrayTrack: (payload: { title: string; artist: string; isPlaying: boolean } | null) =>
+    ipcRenderer.invoke('tray:updateTrack', payload),
+  setMediaKeysConfig: (payload: { enabled: boolean; osdOpacity: number }) =>
+    ipcRenderer.invoke('media:setConfig', payload),
+  onPlayerCommand: (callback: (cmd: 'toggle' | 'next' | 'prev') => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, cmd: 'toggle' | 'next' | 'prev') => {
+      callback(cmd);
+    };
+    ipcRenderer.on('player:command', listener);
+    return () => ipcRenderer.removeListener('player:command', listener);
+  },
   updater: {
     check: () => ipcRenderer.invoke('updater:check'),
     download: () => ipcRenderer.invoke('updater:download'),

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -10,6 +11,10 @@ import {
   Music,
   BookmarkPlus,
 } from 'lucide-react';
+import {
+  getVisualizerBarAppearance,
+  type VisualizerPresetId,
+} from '../../lib/visualizerCatalog';
 import type { PlayerBarProps } from '../../types/navigation';
 
 function formatTime(sec: number): string {
@@ -20,10 +25,8 @@ function formatTime(sec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-const WAVEFORM_BARS = [
-  32, 54, 40, 78, 64, 48, 90, 72, 38, 60, 84, 50, 96, 68, 44, 74, 88, 52, 62,
-  80, 42, 70, 58, 86, 46, 66, 76, 36, 56, 44,
-];
+const BAR_COUNT = 24;
+const RESTING_BARS = Array.from({ length: BAR_COUNT }, () => 10);
 
 export function PlayerBar({
   track,
@@ -43,11 +46,82 @@ export function PlayerBar({
   onVolumeChange,
   onToggleMute,
   onSaveTrack,
+  getFrequencyData,
+  visualizerPresetId = 'multi_spectrum',
+  visualizerGlow = true,
+  bassPulseEnabled = false,
 }: PlayerBarProps) {
   const safeDuration = duration > 0 ? duration : track?.duration_sec ?? 0;
-  const progressRatio = safeDuration > 0 ? Math.min(1, Math.max(0, currentTime / safeDuration)) : 0;
   const effectiveVolume = isMuted ? 0 : volume;
   const volumePercent = Math.round(effectiveVolume * 100);
+
+  const [bars, setBars] = useState<number[]>(RESTING_BARS);
+  const [peaks, setPeaks] = useState<number[]>(() => Array.from({ length: BAR_COUNT }, () => 0));
+  const [rgbPhase, setRgbPhase] = useState(0);
+  const [bassLevel, setBassLevel] = useState(0);
+  const peaksRef = useRef<number[]>(Array.from({ length: BAR_COUNT }, () => 0));
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setBars(RESTING_BARS);
+      const resetPeaks = Array.from({ length: BAR_COUNT }, () => 0);
+      peaksRef.current = resetPeaks;
+      setPeaks(resetPeaks);
+      setBassLevel(0);
+      return;
+    }
+
+    let rafId = 0;
+    let phase = 0;
+
+    const tick = () => {
+      phase = (phase + 3) % 360;
+      const raw = getFrequencyData?.() ?? null;
+      let hasSignal = false;
+      if (raw) {
+        for (let i = 0; i < Math.min(raw.length, 24); i += 1) {
+          if (raw[i] > 2) {
+            hasSignal = true;
+            break;
+          }
+        }
+      }
+
+      const nextBars = new Array<number>(BAR_COUNT);
+      const t = performance.now() * 0.004;
+
+      for (let i = 0; i < BAR_COUNT; i += 1) {
+        let val = 10;
+        if (raw && hasSignal) {
+          const binIdx = Math.min(raw.length - 1, Math.floor((i / BAR_COUNT) * (raw.length * 0.75)));
+          val = Math.max(10, Math.min(100, Math.round((raw[binIdx] / 255) * 100)));
+        } else {
+          const zoneWeight = i < 6 ? 1.0 : i < 16 ? 0.82 : 0.68;
+          const wave =
+            Math.abs(Math.sin(t * (1.2 + i * 0.14) + i * 0.55)) * 0.65 +
+            Math.abs(Math.cos(t * 2.1 - i * 0.3)) * 0.35;
+          val = Math.max(12, Math.min(98, Math.round(wave * 92 * zoneWeight)));
+        }
+        nextBars[i] = val;
+
+        if (val >= peaksRef.current[i]) {
+          peaksRef.current[i] = val;
+        } else {
+          peaksRef.current[i] = Math.max(val, peaksRef.current[i] - 1.4);
+        }
+      }
+
+      const avgBass = (nextBars[0] + nextBars[1] + nextBars[2] + nextBars[3]) / 400;
+      setBassLevel(avgBass);
+      setBars(nextBars);
+      setPeaks([...peaksRef.current]);
+      setRgbPhase(phase);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, getFrequencyData]);
 
   return (
     <footer
@@ -56,7 +130,18 @@ export function PlayerBar({
     >
       {/* Track Info */}
       <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 w-48 lg:w-auto lg:min-w-[200px] lg:max-w-[260px]">
-        <div className="w-12 h-12 shrink-0 rounded bg-[#242429] border border-[#2E2E34] overflow-hidden flex items-center justify-center">
+        <div
+          style={
+            bassPulseEnabled && isPlaying
+              ? {
+                  transform: `scale(${1 + bassLevel * 0.08})`,
+                  boxShadow: `0 0 ${Math.round(6 + bassLevel * 16)}px rgba(132,204,22,0.65)`,
+                  borderColor: '#84CC16',
+                }
+              : undefined
+          }
+          className="w-12 h-12 shrink-0 rounded bg-[#242429] border border-[#2E2E34] overflow-hidden flex items-center justify-center transition-transform duration-75"
+        >
           {track?.cover_url ? (
             <img
               src={track.cover_url}
@@ -147,22 +232,38 @@ export function PlayerBar({
 
       {/* Winamp Waveform & Seek */}
       <div className="flex-1 min-w-[180px] max-w-[420px] flex flex-col gap-1.5">
-        <div className="h-6 flex items-end gap-[3px] px-1">
-          {WAVEFORM_BARS.map((height, idx) => {
-            const barPos = (idx + 1) / WAVEFORM_BARS.length;
-            const isPlayed = barPos <= progressRatio;
+        <div className="h-7 flex items-end gap-[3px] px-1">
+          {bars.map((height, idx) => {
+            const peak = peaks[idx] ?? 0;
+            const app = isPlaying
+              ? getVisualizerBarAppearance(
+                  visualizerPresetId as VisualizerPresetId,
+                  idx,
+                  BAR_COUNT,
+                  visualizerGlow,
+                  rgbPhase,
+                )
+              : null;
             return (
-              <span
-                key={idx}
-                style={{ height: `${height}%` }}
-                className={`flex-1 rounded-[1px] transition-colors ${
-                  isPlayed
-                    ? idx % 3 === 0
-                      ? 'bg-[#FB923C]'
-                      : 'bg-[#84CC16]'
-                    : 'bg-[#2E2E34]'
-                }`}
-              />
+              <div key={idx} className="relative flex-1 h-full flex items-end">
+                {isPlaying && peak > 10 && (
+                  <span
+                    style={{
+                      bottom: `${Math.min(94, peak)}%`,
+                      background: app?.peakColor ?? '#84CC16',
+                    }}
+                    className="absolute left-0 right-0 h-[2px] rounded-[1px]"
+                  />
+                )}
+                <span
+                  style={{
+                    height: `${height}%`,
+                    background: isPlaying ? app?.background : '#2E2E34',
+                    boxShadow: isPlaying ? app?.boxShadow : undefined,
+                  }}
+                  className="w-full rounded-[1px] transition-[height] duration-75"
+                />
+              </div>
             );
           })}
         </div>
@@ -178,6 +279,11 @@ export function PlayerBar({
             value={Math.min(currentTime, safeDuration || 100)}
             disabled={!track}
             onChange={(e) => onSeek(Number(e.target.value))}
+            style={
+              bassPulseEnabled && isPlaying
+                ? { boxShadow: `0 0 ${Math.round(4 + bassLevel * 12)}px rgba(251,146,60,0.7)` }
+                : undefined
+            }
             className="flex-1 h-1.5 accent-[#FB923C] bg-[#2E2E34] rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           />
           <span className="font-mono text-[10px] text-[#71717A] w-[76px] text-right">
