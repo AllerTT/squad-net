@@ -35,7 +35,8 @@ import {
   type SoundPresetId,
 } from '../../lib/soundSystem';
 import { requireSupabase } from '../../lib/supabase';
-import type { Profile } from '../../types/domain';
+import { avatarService, getAvatarDaysLeft } from '../../services/avatarService';
+import type { AvatarHistoryItem, Profile } from '../../types/domain';
 
 export interface SettingsViewProps {
   profile: Profile;
@@ -111,8 +112,20 @@ export function SettingsView({
     getEntranceBannerEnabled(),
   );
   const [copiedFriendId, setCopiedFriendId] = useState(false);
+  const [avatarHistory, setAvatarHistory] = useState<AvatarHistoryItem[]>([]);
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
   const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
+
+  const loadAvatarHistory = () => {
+    void avatarService
+      .listAvatarHistory(profile.id)
+      .then(setAvatarHistory)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadAvatarHistory();
+  }, [profile.id]);
 
   useEffect(() => {
     if (activeCategory !== 'audio' || !navigator.mediaDevices?.enumerateDevices) return;
@@ -134,6 +147,7 @@ export function SettingsView({
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateCheckText, setUpdateCheckText] = useState<string | null>(null);
   const [updateAvailableVer, setUpdateAvailableVer] = useState<string | null>(null);
+  const [updateDownloadUrl, setUpdateDownloadUrl] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [syncingSteam, setSyncingSteam] = useState(false);
   const [addingGame, setAddingGame] = useState(false);
@@ -161,6 +175,8 @@ export function SettingsView({
       }
       const { data: pub } = client.storage.from('avatars').getPublicUrl(path);
       await onUpdateProfile({ avatar_url: pub.publicUrl });
+      await avatarService.recordAvatarChange(profile.id, pub.publicUrl).catch(() => {});
+      loadAvatarHistory();
       setStatusMessage('Фото профиля обновлено');
     } catch (err) {
       setErrorMessage(
@@ -277,10 +293,12 @@ export function SettingsView({
     setCheckingUpdates(true);
     setUpdateCheckText('Проверка обновлений...');
     setUpdateAvailableVer(null);
+    setUpdateDownloadUrl(null);
     try {
       const res = await updater.check();
       if (res.available && res.version) {
         setUpdateAvailableVer(res.version);
+        setUpdateDownloadUrl(res.downloadUrl ?? null);
         setUpdateCheckText(`Найдена новая версия v${res.version}!`);
       } else if (res.error) {
         setUpdateCheckText(`Ошибка проверки: ${res.error}`);
@@ -355,7 +373,13 @@ export function SettingsView({
                 {updateAvailableVer && (
                   <button
                     type="button"
-                    onClick={() => void window.squadElectron?.updater?.download()}
+                    onClick={() => {
+                      if (updateDownloadUrl) {
+                        void window.squadElectron?.openExternal?.(updateDownloadUrl);
+                      } else {
+                        void window.squadElectron?.updater?.download();
+                      }
+                    }}
                     className="mt-1.5 w-full border border-[#FB923C] bg-[#FB923C]/15 px-2 py-1 font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
                   >
                     [ СКАЧАТЬ v{updateAvailableVer} ]
@@ -509,6 +533,84 @@ export function SettingsView({
                     {uploadingAvatar ? 'ЗАГРУЗКА...' : '[ ЗАГРУЗИТЬ ФОТО ]'}
                   </button>
                 </div>
+
+                {avatarHistory.length > 0 && (
+                  <div className="space-y-2 border border-[#2E2E34] bg-[#242429] p-3">
+                    <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase text-[#A1A1AA]">
+                      <span>ИСТОРИЯ АВАТАРОК</span>
+                      <span className="text-[#71717A]">АВТОУДАЛЕНИЕ: 30 ДН.</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {avatarHistory.map((item) => {
+                        const daysLeft = getAvatarDaysLeft(item);
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 border border-[#2E2E34] bg-[#18181B] p-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <img
+                                src={item.avatar_url}
+                                alt="Аватар"
+                                className="h-9 w-9 shrink-0 border border-[#2E2E34] object-cover"
+                              />
+                              <div className="min-w-0 font-mono text-[10px]">
+                                {item.is_current ? (
+                                  <span className="font-bold text-[#84CC16]">[ ТЕКУЩАЯ ]</span>
+                                ) : (
+                                  <span className="text-[#FB923C]">
+                                    Удалится через {daysLeft ?? 30} дн.
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {!item.is_current && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void (async () => {
+                                      await onUpdateProfile({ avatar_url: item.avatar_url });
+                                      await avatarService
+                                        .recordAvatarChange(profile.id, item.avatar_url)
+                                        .catch(() => {});
+                                      loadAvatarHistory();
+                                      setStatusMessage('Старая аватарка возвращена');
+                                    })();
+                                  }}
+                                  className="border border-[#84CC16]/60 bg-[#84CC16]/10 px-2 py-1 font-mono text-[10px] font-bold text-[#84CC16] hover:bg-[#84CC16] hover:text-[#141417]"
+                                >
+                                  ВЕРНУТЬ
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void avatarService
+                                    .deleteAvatarHistoryItem(profile.id, item)
+                                    .then(() => {
+                                      setAvatarHistory((prev) =>
+                                        prev.filter((h) => h.id !== item.id),
+                                      );
+                                      setStatusMessage('Аватарка удалена из истории');
+                                    })
+                                    .catch((err) =>
+                                      setErrorMessage(
+                                        err instanceof Error ? err.message : 'Ошибка удаления',
+                                      ),
+                                    );
+                                }}
+                                className="border border-red-500/50 bg-red-500/10 px-2 py-1 font-mono text-[10px] font-bold text-red-400 hover:bg-red-500 hover:text-[#141417]"
+                              >
+                                УДАЛИТЬ
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">

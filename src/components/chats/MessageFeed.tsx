@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   BookmarkPlus,
+  Camera,
   Check,
   CornerUpLeft,
   Mic,
@@ -31,6 +32,7 @@ import type {
   GameInviteChoice,
   GameInviteMetadata,
   MessageWithMeta,
+  Mission,
   Profile,
   StickerOrMeme,
   UserPenalty,
@@ -65,6 +67,10 @@ export interface MessageFeedProps {
   onSaveToMemes?: (message: MessageWithMeta) => Promise<void>;
   onOpenUserProfile?: (profile: Profile) => void;
   onJoinVoiceInvite?: (roomId: string) => void;
+  roomMissions?: Mission[];
+  verifyingMissionId?: string | null;
+  onVerifyMissionScreenshot?: (mission: { id: string; title: string; description: string }, file: File) => Promise<void>;
+  onClaimMission?: (missionId: string, verdict?: string) => Promise<void>;
 }
 
 const QUICK_EMOJIS = ['🔥', '💀', '⚡', '🎯', '😂', '👍'];
@@ -229,6 +235,10 @@ export function MessageFeed({
   onSaveToMemes,
   onOpenUserProfile,
   onJoinVoiceInvite,
+  roomMissions = [],
+  verifyingMissionId = null,
+  onVerifyMissionScreenshot,
+  onClaimMission,
 }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -389,8 +399,12 @@ export function MessageFeed({
                 : 'neon';
             const eventMissions = Array.isArray(msg.metadata?.missions)
               ? (msg.metadata.missions as Array<{
+                  id?: string;
                   title?: string;
+                  description?: string | null;
                   reward_pts?: number;
+                  kind?: 'auto' | 'game';
+                  auto_rule?: string | null;
                 }>)
               : [];
 
@@ -429,18 +443,110 @@ export function MessageFeed({
                 )}
 
                 {eventMissions.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#2E2E34] pt-2.5">
-                    {eventMissions.map((m, mIdx) => (
-                      <span
-                        key={`${msg.id}-m-${mIdx}`}
-                        className="inline-flex items-center gap-1.5 border border-[#84CC16]/40 bg-[#84CC16]/10 px-2 py-1 font-mono text-[11px] text-[#E4E4E7]"
-                      >
-                        <span className="font-bold text-[#84CC16]">
-                          +{m.reward_pts ?? 50} PTS
-                        </span>
-                        <span>{m.title ?? 'Миссия'}</span>
-                      </span>
-                    ))}
+                  <div className="mt-3 space-y-2 border-t border-[#2E2E34] pt-3">
+                    {eventMissions.map((m, mIdx) => {
+                      const liveMission = m.id
+                        ? roomMissions.find((rm) => rm.id === m.id)
+                        : undefined;
+                      const isClaimed = Boolean(
+                        liveMission?.reward_claimed || liveMission?.completed_at,
+                      );
+                      const claimedBy = liveMission?.claimed_by_handle
+                        ? `@${liveMission.claimed_by_handle}`
+                        : null;
+                      const isAuto = (liveMission?.kind ?? m.kind) === 'auto';
+                      const isVerifying = Boolean(m.id && verifyingMissionId === m.id);
+
+                      return (
+                        <div
+                          key={`${msg.id}-m-${m.id ?? mIdx}`}
+                          className={`border p-2.5 ${
+                            isClaimed
+                              ? 'border-[#84CC16]/60 bg-[#84CC16]/10'
+                              : 'border-[#2E2E34] bg-[#141417]/80'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
+                              <span className="border border-[#84CC16]/50 bg-[#84CC16]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#84CC16]">
+                                +{m.reward_pts ?? 50} PTS
+                              </span>
+                              <span className="border border-[#2E2E34] bg-[#242429] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#FB923C]">
+                                {isAuto ? 'АВТО' : 'ИГРА // КТО ПЕРВЫЙ'}
+                              </span>
+                              <span className="font-bold text-[#F4F4F5]">
+                                {m.title ?? 'Миссия'}
+                              </span>
+                            </div>
+                            {isClaimed && (
+                              <span className="font-mono text-[10px] font-bold text-[#84CC16]">
+                                ✓ ВЫПОЛНЕНО {claimedBy ?? ''}
+                              </span>
+                            )}
+                          </div>
+
+                          {(liveMission?.description ?? m.description) && (
+                            <p className="mt-1.5 text-xs leading-snug text-[#A1A1AA]">
+                              {liveMission?.description ?? m.description}
+                            </p>
+                          )}
+
+                          {liveMission?.ai_verdict && (
+                            <div className="mt-1.5 border-l-2 border-[#FACC15] pl-2 font-mono text-[11px] text-[#FACC15]">
+                              👑 Гаусс: {liveMission.ai_verdict}
+                            </div>
+                          )}
+
+                          {!isClaimed && !isAuto && m.id && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {onVerifyMissionScreenshot && (
+                                <label className="inline-flex cursor-pointer items-center gap-1 border border-[#FACC15]/60 bg-[#FACC15]/10 px-2 py-1 font-mono text-[10px] font-bold text-[#FACC15] transition-colors hover:bg-[#FACC15] hover:text-[#141417]">
+                                  <Camera className="h-3 w-3" />
+                                  {isVerifying
+                                    ? 'ГАУСС ПРОВЕРЯЕТ...'
+                                    : '[ ПРИКРЕПИТЬ СКРИНШОТ (ИИ) ]'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    disabled={isVerifying}
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (file && m.id) {
+                                        void onVerifyMissionScreenshot(
+                                          {
+                                            id: m.id,
+                                            title: m.title ?? 'Миссия',
+                                            description:
+                                              liveMission?.description ?? m.description ?? '',
+                                          },
+                                          file,
+                                        );
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              )}
+                              {onClaimMission && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onClaimMission(
+                                      m.id!,
+                                      'Подтверждено отрядом',
+                                    )
+                                  }
+                                  className="border border-[#2E2E34] bg-[#242429] px-2 py-1 font-mono text-[10px] font-bold text-[#A1A1AA] transition-colors hover:border-[#84CC16] hover:text-[#84CC16]"
+                                >
+                                  [ ПОДТВЕРДИТЬ ]
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

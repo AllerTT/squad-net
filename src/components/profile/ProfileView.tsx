@@ -8,6 +8,7 @@ import {
   Play,
   Power,
   Search,
+  Send,
   Shield,
   ShoppingBag,
   Sparkles,
@@ -27,9 +28,11 @@ import {
 } from '../../lib/shopCatalog';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { economyService, formatPtsReasonRu } from '../../services/economyService';
+import { chatService } from '../../services/chatService';
 import type {
   Profile,
   PtsLedgerEntry,
+  RoomWithMeta,
   StickerOrMeme,
   Track,
   UserPenalty,
@@ -141,6 +144,38 @@ export function ProfileView({
   }, [isOwnProfile, profile.id, externalPtsHistory, ptsValue]);
 
   const ptsHistory = externalPtsHistory ?? loadedPtsHistory;
+  const [memeSendTarget, setMemeSendTarget] = useState<StickerOrMeme | null>(null);
+  const [memeRooms, setMemeRooms] = useState<RoomWithMeta[]>([]);
+  const [memeSentNote, setMemeSentNote] = useState<string | null>(null);
+
+  const openMemeSendPicker = async (meme: StickerOrMeme) => {
+    setMemeSendTarget(meme);
+    try {
+      const rooms = await chatService.listRooms(profile.id);
+      setMemeRooms(rooms);
+    } catch {
+      setMemeRooms([]);
+    }
+  };
+
+  const handleSendMemeToRoom = async (room: RoomWithMeta) => {
+    if (!memeSendTarget) return;
+    try {
+      await chatService.sendMessage({
+        roomId: room.id,
+        senderId: profile.id,
+        content: memeSendTarget.title,
+        messageType: memeSendTarget.kind === 'sticker' ? 'sticker' : 'meme',
+        attachmentUrl: memeSendTarget.image_url,
+        metadata: { saved_to_memes: true },
+      });
+      setMemeSendTarget(null);
+      setMemeSentNote(`Мем отправлен в ${room.name ? `#${room.name}` : 'ЛС'}`);
+      setTimeout(() => setMemeSentNote(null), 2500);
+    } catch {
+      // Ignore send error
+    }
+  };
   const totalBets = stats.wins + stats.losses;
   const winRate = totalBets > 0 ? Math.round((stats.wins / totalBets) * 1000) / 10 : 0;
   const winsPercent = totalBets > 0 ? Math.round((stats.wins / totalBets) * 100) : 0;
@@ -650,11 +685,29 @@ export function ProfileView({
                         <span className="absolute right-1.5 top-1.5 bg-[#141417]/90 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#FB923C] border border-[#2E2E34]">
                           {meme.kind === 'meme' ? 'МЕМ' : 'СТИКЕР'}
                         </span>
-                        <div className="truncate px-2 py-1.5 font-mono text-[11px] text-[#F4F4F5]">
-                          {meme.title}
+                        <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                          <div className="min-w-0 truncate font-mono text-[11px] text-[#F4F4F5]">
+                            {meme.title}
+                          </div>
+                          {isOwnProfile && meme.image_url && (
+                            <button
+                              type="button"
+                              onClick={() => void openMemeSendPicker(meme)}
+                              title="Отправить в чат"
+                              className="inline-flex shrink-0 items-center gap-1 border border-[#84CC16]/60 bg-[#84CC16]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#84CC16] hover:bg-[#84CC16] hover:text-[#141417]"
+                            >
+                              <Send className="h-2.5 w-2.5" />
+                              В ЧАТ
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+                {memeSentNote && (
+                  <div className="mt-2 border border-[#84CC16]/60 bg-[#84CC16]/15 px-2.5 py-1.5 font-mono text-[11px] text-[#84CC16]">
+                    {memeSentNote}
                   </div>
                 )}
               </div>
@@ -780,6 +833,54 @@ export function ProfileView({
           </div>
         </section>
       </div>
+
+      {memeSendTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-sm border border-[#2E2E34] bg-[#18181B] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-2.5">
+              <span className="font-mono text-xs font-bold uppercase text-[#84CC16]">
+                [ ОТПРАВИТЬ МЕМ В ЧАТ ]
+              </span>
+              <button
+                type="button"
+                onClick={() => setMemeSendTarget(null)}
+                className="text-[#A1A1AA] hover:text-[#F4F4F5]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-72 space-y-1.5 overflow-y-auto p-3">
+              {memeRooms.length === 0 ? (
+                <p className="font-mono text-xs text-[#71717A]">Нет доступных чатов</p>
+              ) : (
+                memeRooms.map((room) => {
+                  const other =
+                    room.type === 'dm'
+                      ? room.members.find((m) => m.user_id !== profile.id)?.profile
+                      : null;
+                  const label =
+                    room.type === 'group'
+                      ? `#${room.name ?? 'комната'}`
+                      : other?.handle
+                        ? `@${other.handle}`
+                        : 'Личный чат';
+                  return (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => void handleSendMemeToRoom(room)}
+                      className="flex w-full items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2 text-left font-mono text-xs text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]"
+                    >
+                      <span className="truncate">{label}</span>
+                      <Send className="h-3.5 w-3.5 shrink-0 text-[#84CC16]" />
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

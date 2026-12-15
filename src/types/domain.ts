@@ -129,6 +129,9 @@ export interface Bet {
   created_at: string;
 }
 
+export type MissionKind = 'auto' | 'game';
+export type AutoMissionRule = 'send_meme' | 'react_message' | 'start_stream' | 'voice_chat';
+
 export interface Mission {
   id: string;
   user_id: string;
@@ -142,6 +145,21 @@ export interface Mission {
   reward_claimed?: boolean;
   completed_at: string | null;
   mission_date: string;
+  kind?: MissionKind;
+  auto_rule?: AutoMissionRule | null;
+  claimed_by?: string | null;
+  claimed_by_handle?: string | null;
+  ai_verdict?: string | null;
+  expires_at?: string | null;
+}
+
+export interface AvatarHistoryItem {
+  id: string;
+  user_id: string;
+  avatar_url: string;
+  is_current: boolean;
+  deactivated_at: string | null;
+  created_at: string;
 }
 
 export type StickerOrMemeKind = 'sticker' | 'meme';

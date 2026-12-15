@@ -304,7 +304,25 @@ export const gamesAiService = {
     }
 
     const games = await this.listCompanyGames();
-    const titles = Array.from(new Set(games.map((g) => g.title))).slice(0, 10);
+    const titles = Array.from(new Set(games.map((g) => g.title))).slice(0, 12);
+
+    let activePlayingGames: string[] = [];
+    try {
+      const { data: playingRows } = await client
+        .from('profiles')
+        .select('playing_game, status')
+        .eq('status', 'playing')
+        .not('playing_game', 'is', null);
+      activePlayingGames = Array.from(
+        new Set(
+          ((playingRows ?? []) as Array<{ playing_game?: string | null }>)
+            .map((r) => r.playing_game?.trim())
+            .filter((g): g is string => Boolean(g)),
+        ),
+      );
+    } catch {
+      activePlayingGames = [];
+    }
 
     const res = await postWorker<{
       event: {
@@ -313,14 +331,21 @@ export const gamesAiService = {
         effect?: 'fire' | 'neon' | 'glitch' | 'rainbow';
         missions: Array<{
           code: string;
+          kind?: 'auto' | 'game';
+          auto_rule?: 'send_meme' | 'react_message' | 'start_stream' | 'voice_chat' | null;
           title: string;
           description: string;
           reward_pts: number;
         }>;
       };
-    }>('/ai/event', { roomId: roomId ?? '', sharedGames: titles });
+    }>('/ai/event', {
+      roomId: roomId ?? '',
+      sharedGames: titles,
+      activePlayingGames,
+    });
 
     const today = new Date().toISOString().slice(0, 10);
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     const missionRows = (res.event.missions ?? []).slice(0, 3).map((m, idx) => ({
       user_id: user.id,
       room_id: roomId || null,
@@ -331,6 +356,9 @@ export const gamesAiService = {
       progress: 0,
       target: 1,
       mission_date: today,
+      kind: m.kind === 'auto' ? 'auto' : 'game',
+      auto_rule: m.kind === 'auto' ? (m.auto_rule ?? 'send_meme') : null,
+      expires_at: expiresAt,
     }));
 
     let insertedMissions: Mission[] = [];
@@ -359,9 +387,14 @@ export const gamesAiService = {
           title: res.event.title,
           description: res.event.description,
           effect: res.event.effect ?? 'neon',
+          expires_at: expiresAt,
           missions: insertedMissions.map((m) => ({
+            id: m.id,
             title: m.title,
+            description: m.description,
             reward_pts: m.reward_pts,
+            kind: m.kind ?? 'game',
+            auto_rule: m.auto_rule ?? null,
           })),
         },
       });
@@ -371,6 +404,60 @@ export const gamesAiService = {
       title: res.event.title,
       description: res.event.description,
       missions: insertedMissions,
+    };
+  },
+
+  async verifyMissionScreenshot(
+    missionTitle: string,
+    missionDescription: string,
+    file: File,
+  ): Promise<{ passed: boolean; confidence: number; reason: string }> {
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result ?? '');
+        const commaIdx = result.indexOf(',');
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
+      reader.onerror = () => reject(new Error('Не удалось прочитать скриншот'));
+      reader.readAsDataURL(file);
+    });
+
+    return await postWorker<{ passed: boolean; confidence: number; reason: string }>(
+      '/ai/verify-mission',
+      {
+        missionTitle,
+        missionDescription,
+        imageBase64: base64,
+        imageMimeType: file.type || 'image/jpeg',
+      },
+    );
+  },
+
+  async claimRoomMission(
+    missionId: string,
+    verdict?: string | null,
+  ): Promise<{
+    claimed: boolean;
+    reward_pts?: number;
+    new_balance?: number;
+    already_claimed_by?: string;
+    claimed_by_handle?: string;
+  }> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('claim_room_mission', {
+      p_mission_id: missionId,
+      p_verdict: verdict ?? null,
+    });
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+    return (data ?? { claimed: false }) as {
+      claimed: boolean;
+      reward_pts?: number;
+      new_balance?: number;
+      already_claimed_by?: string;
+      claimed_by_handle?: string;
     };
   },
 

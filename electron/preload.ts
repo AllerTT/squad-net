@@ -89,6 +89,7 @@ export interface UpdaterStatusEvent {
 export interface UpdaterCheckResult {
   available: boolean;
   version?: string;
+  downloadUrl?: string;
   error?: string;
 }
 

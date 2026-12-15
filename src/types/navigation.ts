@@ -122,6 +122,7 @@ export interface OverlayUpdatePayload {
 export interface UpdaterCheckResult {
   available: boolean;
   version?: string;
+  downloadUrl?: string;
   error?: string;
 }
 

@@ -73,6 +73,7 @@ import {
 import { chatService } from '../../services/chatService';
 import { economyService } from '../../services/economyService';
 import { friendsService } from '../../services/friendsService';
+import { gamesAiService } from '../../services/gamesAiService';
 import { memeService } from '../../services/memeService';
 import { getEntranceBannerEnabled, shopService } from '../../services/shopService';
 import { getActivePurchaseByCategory, isPurchaseActive } from '../../lib/shopCatalog';
@@ -82,6 +83,7 @@ import type {
   Friendship,
   GameInviteChoice,
   MessageWithMeta,
+  Mission,
   Profile,
   RoomEffect,
   RoomWithMeta,
@@ -160,6 +162,8 @@ export function ChatsView({
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageWithMeta[]>([]);
   const [stickersAndMemes, setStickersAndMemes] = useState<StickerOrMeme[]>([]);
+  const [roomMissions, setRoomMissions] = useState<Mission[]>([]);
+  const [verifyingMissionId, setVerifyingMissionId] = useState<string | null>(null);
   const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
   const gaussNextIntervalRef = useRef<number>(pickRandomGaussIntervalMs());
 
@@ -1191,6 +1195,16 @@ export function ChatsView({
         setMessages((prev) =>
           prev.some((m) => m.id === created.id) ? prev : [...prev, created],
         );
+        const memeMission = roomMissions.find(
+          (m) =>
+            m.room_id === activeRoomId &&
+            m.kind === 'auto' &&
+            m.auto_rule === 'send_meme' &&
+            !m.reward_claimed,
+        );
+        if (memeMission) {
+          void handleClaimMission(memeMission.id, 'Отправил(а) картинку/мем в чат');
+        }
       } else {
         const fileObj = pendingAttachment.blobOrFile;
         const lowerName = pendingAttachment.fileName.toLowerCase();
@@ -1211,6 +1225,16 @@ export function ChatsView({
         setMessages((prev) =>
           prev.some((m) => m.id === created.id) ? prev : [...prev, created],
         );
+        const memeMission = roomMissions.find(
+          (m) =>
+            m.room_id === activeRoomId &&
+            m.kind === 'auto' &&
+            m.auto_rule === 'send_meme' &&
+            !m.reward_claimed,
+        );
+        if (memeMission) {
+          void handleClaimMission(memeMission.id, 'Отправил(а) картинку/мем в чат');
+        }
       }
       playSoundEvent('send');
       if (caption) setDraft('');
@@ -1458,6 +1482,16 @@ export function ChatsView({
         emojiOrSticker,
       );
       if (res.added) {
+        const reactMission = roomMissions.find(
+          (m) =>
+            m.room_id === activeRoomId &&
+            m.kind === 'auto' &&
+            m.auto_rule === 'react_message' &&
+            !m.reward_claimed,
+        );
+        if (reactMission) {
+          void handleClaimMission(reactMission.id, 'Поставил(а) реакцию в чате');
+        }
         const award = await economyService.awardReactionPts(messageId).catch(() => null);
         if (
           award?.awarded &&
@@ -1657,6 +1691,117 @@ export function ChatsView({
       setError(err instanceof Error ? err.message : 'Не удалось передать права владельца');
     }
   };
+
+  const refreshRoomMissions = useCallback(async () => {
+    try {
+      const all = await gamesAiService.listMissions();
+      setRoomMissions(all);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshRoomMissions();
+  }, [activeRoomId, messages.length, refreshRoomMissions]);
+
+  const handleClaimMission = useCallback(
+    async (missionId: string, verdict?: string) => {
+      if (!activeRoomId) return;
+      try {
+        const res = await gamesAiService.claimRoomMission(missionId, verdict);
+        if (!res.claimed) {
+          setError(
+            `Миссию уже выполнил ${res.already_claimed_by ?? 'другой игрок'}!`,
+          );
+          await refreshRoomMissions();
+          return;
+        }
+        if (typeof res.new_balance === 'number') {
+          setPtsBalance(res.new_balance);
+          onBalanceChange?.(res.new_balance);
+        }
+        await refreshRoomMissions();
+        await chatService.sendMessage({
+          roomId: activeRoomId,
+          senderId: currentUser.id,
+          content: `👑 Гаусс: @${currentUser.handle} выполнил(а) миссию и забрал(а) +${res.reward_pts ?? 50} PTS!${verdict ? ` (${verdict})` : ''}`,
+          messageType: 'system',
+          metadata: { kind: 'mission_claimed', mission_id: missionId },
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Не удалось засчитать миссию');
+      }
+    },
+    [activeRoomId, currentUser.handle, currentUser.id, onBalanceChange, refreshRoomMissions],
+  );
+
+  const handleVerifyMissionScreenshot = useCallback(
+    async (
+      mission: { id: string; title: string; description: string },
+      file: File,
+    ) => {
+      if (!activeRoomId) return;
+      setVerifyingMissionId(mission.id);
+      setError(null);
+      try {
+        const verdict = await gamesAiService.verifyMissionScreenshot(
+          mission.title,
+          mission.description,
+          file,
+        );
+        if (verdict.passed) {
+          await handleClaimMission(mission.id, verdict.reason);
+        } else {
+          setError(`Гаусс не засчитал скриншот: ${verdict.reason}`);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? `Ошибка ИИ-проверки (${err.message}). Можно подтвердить кнопкой [ ПОДТВЕРДИТЬ ].`
+            : 'Ошибка проверки скриншота',
+        );
+      } finally {
+        setVerifyingMissionId(null);
+      }
+    },
+    [activeRoomId, handleClaimMission],
+  );
+
+  // Auto-complete in-app Gauss missions (voice_chat, start_stream)
+  useEffect(() => {
+    if (!activeRoomId) return;
+    if (voice.isConnected) {
+      const voiceMission = roomMissions.find(
+        (m) =>
+          m.room_id === activeRoomId &&
+          m.kind === 'auto' &&
+          m.auto_rule === 'voice_chat' &&
+          !m.reward_claimed,
+      );
+      if (voiceMission) {
+        void handleClaimMission(voiceMission.id, 'Подключился к войс-чату');
+      }
+    }
+    if (voice.isScreenSharing) {
+      const streamMission = roomMissions.find(
+        (m) =>
+          m.room_id === activeRoomId &&
+          m.kind === 'auto' &&
+          m.auto_rule === 'start_stream' &&
+          !m.reward_claimed,
+      );
+      if (streamMission) {
+        void handleClaimMission(streamMission.id, 'Запустил демонстрацию экрана');
+      }
+    }
+  }, [
+    activeRoomId,
+    voice.isConnected,
+    voice.isScreenSharing,
+    roomMissions,
+    handleClaimMission,
+  ]);
 
   const handleDeleteRoom = async () => {
     if (!activeRoom || activeRoom.type !== 'group') return;
@@ -2133,6 +2278,10 @@ export function ChatsView({
               void voice.joinVoice(targetRoomId, getAppConfig().voiceInputDeviceId);
               setIsVoicePanelOpen(true);
             }}
+            roomMissions={roomMissions}
+            verifyingMissionId={verifyingMissionId}
+            onVerifyMissionScreenshot={handleVerifyMissionScreenshot}
+            onClaimMission={handleClaimMission}
           />
         </div>
 

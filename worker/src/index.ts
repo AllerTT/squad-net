@@ -82,6 +82,8 @@ interface EventPayload {
   effect?: 'fire' | 'neon' | 'glitch' | 'rainbow';
   missions: Array<{
     code: string;
+    kind?: 'auto' | 'game';
+    auto_rule?: 'send_meme' | 'react_message' | 'start_stream' | 'voice_chat' | null;
     title: string;
     description: string;
     reward_pts: number;
@@ -454,15 +456,20 @@ export default {
         const body = (await request.json()) as {
           roomId?: string;
           sharedGames?: string[];
+          activePlayingGames?: string[];
         };
         const gamesList = body.sharedGames?.join(', ') || 'Lethal Company, Dota 2, Terraria';
+        const activeNowList =
+          body.activePlayingGames && body.activePlayingGames.length > 0
+            ? body.activePlayingGames.join(', ')
+            : 'нет запущенных игр';
 
         const ai = await callFreeAiWithFallback(
           {
             jsonMode: true,
             systemPrompt:
-              'Ты — Гаусс, эпичный гейм-мастер SQUAD_NET. Создай яркое игровое событие и 2-3 тайные миссии на русском языке строго в JSON. В полях title и description обязательно используй разметку оформления, чтобы выделить ключевые слова: [rainbow]текст[/rainbow], [fire]текст[/fire], [gold]текст[/gold], [lime]текст[/lime], [cyan]текст[/cyan], [purple]текст[/purple], [red]текст[/red], [s]зачёркнуто[/s], [b]жирно[/b], [glitch]глитч[/glitch].',
-            prompt: `Игры отряда: ${gamesList}. Верни JSON: {"title": string, "description": string, "effect": "fire" | "neon" | "glitch" | "rainbow", "missions": [{"code": string, "title": string, "description": string, "reward_pts": number}]}.`,
+              'Ты — Гаусс, эпичный гейм-мастер SQUAD_NET. Создай конкретное, понятное игровое событие-соревнование («Кто первый выполнит — забирает PTS») и 3 миссии на русском языке строго в JSON. Обязательно объясни смысл и условие события без воды! В полях title и description используй теги: [rainbow]...[/rainbow], [fire]...[/fire], [gold]...[/gold], [lime]...[/lime], [cyan]...[/cyan], [s]...[/s], [b]...[/b]. Первые 1-2 миссии делай игровыми (kind: "game", с чётким условием для игры из списка; повышенный шанс для игр, запущенных прямо сейчас, но можно и другую игру из библиотеки), а 1 миссию делай внутри мессенджера (kind: "auto", auto_rule: "send_meme" | "react_message" | "start_stream" | "voice_chat").',
+            prompt: `Общие игры отряда: ${gamesList}. Сейчас игроки онлайн играют в: ${activeNowList}. Верни JSON: {"title": string, "description": string, "effect": "fire" | "neon" | "glitch" | "rainbow", "missions": [{"code": string, "kind": "game" | "auto", "auto_rule": "send_meme" | "react_message" | "start_stream" | "voice_chat" | null, "title": string, "description": string, "reward_pts": number}]}.`,
           },
           env,
         );
@@ -476,6 +483,50 @@ export default {
         }
 
         return jsonResponse({ ok: true, event: parsed, provider: ai.provider });
+      }
+
+      if (path === '/ai/verify-mission' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          missionTitle?: string;
+          missionDescription?: string;
+          imageBase64?: string;
+          imageMimeType?: string;
+        };
+        if (!body.imageBase64) {
+          return jsonResponse({ ok: false, error: 'Прикрепите скриншот для проверки' }, 400);
+        }
+        if (!env.GEMINI_API_KEY) {
+          return jsonResponse({ ok: false, error: 'Ключ Gemini не настроен' }, 503);
+        }
+
+        const ai = await callFreeAiWithFallback(
+          {
+            jsonMode: true,
+            imageBase64: body.imageBase64,
+            imageMimeType: body.imageMimeType || 'image/jpeg',
+            systemPrompt:
+              'Ты — Гаусс, судья миссий SQUAD_NET. Проверь приложенный игровой скриншот на соответствие заданию. Будь справедливым, но дружелюбным к игрокам. Ответь строго в JSON: {"passed": boolean, "confidence": number, "reason": string} на русском языке (1-2 предложения).',
+            prompt: `Задание: "${body.missionTitle ?? 'Миссия'}". Условие: "${body.missionDescription ?? 'Выполнить условие в игре'}". Оцени скриншот и верни JSON.`,
+          },
+          { GEMINI_API_KEY: env.GEMINI_API_KEY },
+        );
+
+        const parsed = parseAiJsonSafe<{
+          passed?: boolean;
+          confidence?: number;
+          reason?: string;
+        }>(ai.text);
+
+        return jsonResponse({
+          ok: true,
+          passed: Boolean(parsed?.passed),
+          confidence: Number(parsed?.confidence ?? (parsed?.passed ? 90 : 20)),
+          reason:
+            parsed?.reason?.trim() ||
+            (parsed?.passed
+              ? 'Гаусс подтверждает выполнение задания!'
+              : 'На скриншоте не видно выполнения условия миссии.'),
+        });
       }
 
       if (path === '/steam/games') {

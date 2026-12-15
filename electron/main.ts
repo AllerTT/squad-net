@@ -55,6 +55,61 @@ function sendUpdaterStatus(payload: {
   }
 }
 
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+async function checkGithubLatestReleaseFallback(
+  currentVersion: string,
+): Promise<{ available: boolean; version?: string; downloadUrl?: string; error?: string }> {
+  try {
+    const res = await fetch('https://api.github.com/repos/AllerTT/squad-net/releases/latest', {
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'SQUAD_NET-Client',
+      },
+    });
+    if (!res.ok) {
+      return { available: false, error: `GitHub HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as {
+      tag_name?: string;
+      html_url?: string;
+      assets?: Array<{ name?: string; browser_download_url?: string }>;
+    };
+    const latestVer = (data.tag_name ?? '').replace(/^v/i, '').trim();
+    if (!latestVer || compareSemver(latestVer, currentVersion) <= 0) {
+      return { available: false, version: currentVersion };
+    }
+    const assets = data.assets ?? [];
+    const preferred =
+      process.platform === 'win32'
+        ? assets.find((a) => /\.exe$/i.test(a.name ?? ''))
+        : assets.find((a) => /\.AppImage$/i.test(a.name ?? '')) ??
+          assets.find((a) => /\.deb$/i.test(a.name ?? ''));
+    return {
+      available: true,
+      version: latestVer,
+      downloadUrl: preferred?.browser_download_url || data.html_url,
+    };
+  } catch (err) {
+    return {
+      available: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 function setupAutoUpdater(): void {
   autoUpdater.on('checking-for-update', () => {
     sendUpdaterStatus({ status: 'checking' });
@@ -90,17 +145,17 @@ function setupAutoUpdater(): void {
     if (!app.isPackaged) {
       return { available: false };
     }
+    const currentVersion = app.getVersion();
     try {
       const result = await autoUpdater.checkForUpdates();
       const version = result?.updateInfo?.version;
-      const available = Boolean(version && version !== app.getVersion());
-      return { available, version };
-    } catch (err) {
-      return {
-        available: false,
-        error: err instanceof Error ? err.message : String(err),
-      };
+      if (version && compareSemver(version, currentVersion) > 0) {
+        return { available: true, version };
+      }
+    } catch {
+      // Fallback to GitHub Releases API when latest.yml is absent
     }
+    return await checkGithubLatestReleaseFallback(currentVersion);
   });
 
   ipcMain.handle('updater:download', async () => {

@@ -111,6 +111,7 @@ export function App() {
   const [requestedActiveRoomId, setRequestedActiveRoomId] = useState<string | null>(null);
   const [externalVoiceInvite, setExternalVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [updaterState, setUpdaterState] = useState<UpdaterBannerState>(INITIAL_UPDATER_STATE);
+  const [updaterDownloadUrl, setUpdaterDownloadUrl] = useState<string | null>(null);
 
   const voice = useVoiceChannel({
     userId: currentUser?.id ?? '',
@@ -354,6 +355,7 @@ export function App() {
       .check()
       .then((res) => {
         if (res.available) {
+          setUpdaterDownloadUrl(res.downloadUrl ?? null);
           setUpdaterState({ status: 'available', version: res.version });
         }
       })
@@ -371,12 +373,16 @@ export function App() {
     if (!updater) return;
 
     if (updaterState.status === 'available') {
+      if (updaterDownloadUrl) {
+        void window.squadElectron?.openExternal?.(updaterDownloadUrl);
+        return;
+      }
       setUpdaterState((prev) => ({ ...prev, status: 'downloading', progress: 0 }));
       void updater.download();
     } else if (updaterState.status === 'downloaded') {
       void updater.install();
     }
-  }, [updaterState.status]);
+  }, [updaterState.status, updaterDownloadUrl]);
 
   // Bootstrap local config, font, and auth session on mount
   useEffect(() => {

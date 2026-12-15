@@ -14,6 +14,8 @@ export interface AiRequest {
   prompt: string;
   systemPrompt?: string;
   jsonMode?: boolean;
+  imageBase64?: string;
+  imageMimeType?: string;
 }
 
 export interface AiResult {
@@ -41,12 +43,22 @@ async function callGemini(
   for (const model of GEMINI_MODELS) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const isGemma = model.startsWith('gemma-');
+    const parts: Array<Record<string, unknown>> = [{ text: fullPrompt }];
+    if (req.imageBase64) {
+      parts.push({
+        inlineData: {
+          mimeType: req.imageMimeType || 'image/jpeg',
+          data: req.imageBase64,
+        },
+      });
+    }
+
     const response = await fetchFn(url, {
       method: 'POST',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
+        contents: [{ role: 'user', parts }],
         generationConfig:
           req.jsonMode && !isGemma
             ? { responseMimeType: 'application/json', temperature: 0.7 }
