@@ -529,6 +529,45 @@ export default {
         });
       }
 
+      if (path === '/voice/ice-servers') {
+        const fallbackStun: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun.cloudflare.com:3478' },
+        ];
+        const keyId = env.CLOUDFLARE_TURN_KEY_ID?.trim();
+        const apiToken = env.CLOUDFLARE_TURN_API_TOKEN?.trim();
+        if (!keyId || !apiToken) {
+          return jsonResponse({ ok: true, iceServers: fallbackStun, turnEnabled: false });
+        }
+        try {
+          const cfRes = await fetch(
+            `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+            {
+              method: 'POST',
+              signal: AbortSignal.timeout(6000),
+              headers: {
+                Authorization: `Bearer ${apiToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ ttl: 86400 }),
+            },
+          );
+          if (!cfRes.ok) {
+            return jsonResponse({ ok: true, iceServers: fallbackStun, turnEnabled: false });
+          }
+          const cfData = (await cfRes.json()) as {
+            iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }>;
+          };
+          const servers = Array.isArray(cfData.iceServers) && cfData.iceServers.length > 0
+            ? [...fallbackStun, ...cfData.iceServers]
+            : fallbackStun;
+          return jsonResponse({ ok: true, iceServers: servers, turnEnabled: true });
+        } catch {
+          return jsonResponse({ ok: true, iceServers: fallbackStun, turnEnabled: false });
+        }
+      }
+
       if (path === '/steam/games') {
         let steamId = url.searchParams.get('steamId') ?? '';
         if (!steamId && request.method === 'POST') {

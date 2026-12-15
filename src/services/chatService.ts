@@ -298,6 +298,21 @@ export const chatService = {
     }
   },
 
+  async addRoomMember(roomId: string, targetUserId: string): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client
+      .from('room_members')
+      .insert({
+        room_id: roomId,
+        user_id: targetUserId,
+        role: 'member',
+      });
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
   async leaveRoom(roomId: string, userId: string): Promise<void> {
     const client = requireSupabase();
     const { error: rpcError } = await client.rpc('leave_room_smart', {

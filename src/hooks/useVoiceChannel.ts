@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import {
+  CALL_RING_TIMEOUT_MS,
+  ICE_SERVERS,
   buildScreenConstraints,
   clampPeerVolume,
-  ICE_SERVERS,
+  fetchDynamicIceServers,
   shouldInitiateOffer,
   type ScreenFpsOption,
   type ScreenResolutionKey,
@@ -14,7 +16,7 @@ export interface VoiceParticipant {
   userId: string;
   handle: string;
   displayName: string;
-  avatarUrl: string | null;
+  avatarUrl?: string | null;
   isMuted: boolean;
   isDeafened: boolean;
   isScreenSharing: boolean;
@@ -22,14 +24,25 @@ export interface VoiceParticipant {
 }
 
 export interface VoiceInvitePayload {
+  callId?: string;
   roomId: string;
+  roomType?: 'dm' | 'group';
+  roomName?: string;
   fromUserId: string;
   fromHandle: string;
   fromDisplayName: string;
   toUserId: string;
 }
 
-export interface UseVoiceChannelOptions {
+export interface OutgoingRingTarget {
+  userId: string;
+  handle: string;
+  callId: string;
+  roomId: string;
+  roomType: 'dm' | 'group';
+}
+
+export interface UseVoiceChannelParams {
   userId: string;
   handle: string;
   displayName: string;
@@ -43,14 +56,27 @@ export interface UseVoiceChannelResult {
   localScreenStream: MediaStream | null;
   isConnected: boolean;
   activeVoiceRoomId: string | null;
+  connectedAt: number | null;
   isMuted: boolean;
   isDeafened: boolean;
   isScreenSharing: boolean;
   voiceError: string | null;
+  callStatusNotice: string | null;
   incomingVoiceInvite: VoiceInvitePayload | null;
+  outgoingRings: OutgoingRingTarget[];
   peerVolumes: Record<string, number>;
   joinVoice: (roomId: string, inputDeviceId?: string) => Promise<void>;
   leaveVoice: () => Promise<void>;
+  startCall: (params: {
+    roomId: string;
+    roomType: 'dm' | 'group';
+    roomName?: string;
+    targets: Array<{ userId: string; handle: string }>;
+    inputDeviceId?: string;
+  }) => Promise<void>;
+  cancelOutgoingCall: (targetUserId?: string) => Promise<void>;
+  acceptIncomingCall: (inputDeviceId?: string) => Promise<void>;
+  declineIncomingCall: () => Promise<void>;
   toggleMute: () => void;
   toggleDeafen: () => void;
   setPeerVolume: (targetUserId: string, vol: number) => void;
@@ -61,8 +87,14 @@ export interface UseVoiceChannelResult {
     shareAudio?: boolean,
   ) => Promise<void>;
   stopScreenShare: () => void;
-  inviteMemberToVoice: (targetUserId: string) => Promise<void>;
+  inviteMemberToVoice: (
+    targetUserId: string,
+    targetHandle?: string,
+    roomType?: 'dm' | 'group',
+    roomName?: string,
+  ) => Promise<void>;
   dismissVoiceInvite: () => void;
+  clearCallStatusNotice: () => void;
 }
 
 interface WebRtcOfferPayload {
@@ -83,24 +115,31 @@ interface WebRtcIcePayload {
   candidate: RTCIceCandidateInit;
 }
 
-export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChannelResult {
-  const { userId, handle, displayName, avatarUrl = null } = options;
-
+export function useVoiceChannel({
+  userId,
+  handle,
+  displayName,
+  avatarUrl = null,
+}: UseVoiceChannelParams): UseVoiceChannelResult {
   const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
   const [remoteAudioStreams, setRemoteAudioStreams] = useState<Record<string, MediaStream>>({});
   const [remoteScreenStreams, setRemoteScreenStreams] = useState<Record<string, MediaStream>>({});
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [activeVoiceRoomId, setActiveVoiceRoomId] = useState<string | null>(null);
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [callStatusNotice, setCallStatusNotice] = useState<string | null>(null);
   const [incomingVoiceInvite, setIncomingVoiceInvite] = useState<VoiceInvitePayload | null>(null);
+  const [outgoingRings, setOutgoingRings] = useState<OutgoingRingTarget[]>([]);
   const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  const iceServersRef = useRef<RTCIceServer[]>(ICE_SERVERS);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localAudioStreamRef = useRef<MediaStream | null>(null);
@@ -110,12 +149,75 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
   const speakingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const joinSessionRef = useRef(0);
 
+  const outgoingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const outgoingRingsRef = useRef<OutgoingRingTarget[]>([]);
+
   const presenceFlagsRef = useRef({
     isMuted: false,
     isDeafened: false,
     isScreenSharing: false,
     isSpeaking: false,
   });
+
+  const sendSignalToUser = useCallback(
+    async (targetUserId: string, event: string, payload: Record<string, unknown>) => {
+      if (!supabase || !targetUserId) return;
+      const tempCh = supabase.channel(`user-calls:${targetUserId}`);
+      try {
+        await new Promise<void>((resolve) => {
+          const timeout = setTimeout(() => resolve(), 2500);
+          tempCh.subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              clearTimeout(timeout);
+              resolve();
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              clearTimeout(timeout);
+              resolve();
+            }
+          });
+        });
+        await tempCh.send({ type: 'broadcast', event, payload });
+      } finally {
+        void supabase.removeChannel(tempCh);
+      }
+    },
+    [],
+  );
+
+  const clearOutgoingRing = useCallback((targetUserId: string) => {
+    const timer = outgoingTimersRef.current.get(targetUserId);
+    if (timer) {
+      clearTimeout(timer);
+      outgoingTimersRef.current.delete(targetUserId);
+    }
+    outgoingRingsRef.current = outgoingRingsRef.current.filter(
+      (r) => r.userId !== targetUserId,
+    );
+    setOutgoingRings([...outgoingRingsRef.current]);
+  }, []);
+
+  const clearAllOutgoingRings = useCallback(
+    async (notifyCancel: boolean) => {
+      const current = [...outgoingRingsRef.current];
+      for (const timer of outgoingTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      outgoingTimersRef.current.clear();
+      outgoingRingsRef.current = [];
+      setOutgoingRings([]);
+      if (notifyCancel) {
+        await Promise.all(
+          current.map((r) =>
+            sendSignalToUser(r.userId, 'call_cancel', {
+              callId: r.callId,
+              fromUserId: userId,
+            }),
+          ),
+        );
+      }
+    },
+    [sendSignalToUser, userId],
+  );
 
   const syncPresence = useCallback(async () => {
     const channel = channelRef.current;
@@ -181,7 +283,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
       const existing = peersRef.current.get(peerId);
       if (existing) return existing;
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
 
       if (localAudioStreamRef.current) {
         for (const track of localAudioStreamRef.current.getAudioTracks()) {
@@ -243,7 +345,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
               pc.restartIce?.();
               return;
             } catch {
-              // Fall through to closePeer
+              // Fall through
             }
           }
           closePeer(peerId);
@@ -289,9 +391,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
       void audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
     }
-    if (presenceFlagsRef.current.isSpeaking) {
-      presenceFlagsRef.current.isSpeaking = false;
-    }
+    presenceFlagsRef.current.isSpeaking = false;
   }, []);
 
   const startSpeakingDetector = useCallback(
@@ -339,44 +439,45 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
           }
         }, 120);
       } catch {
-        // AudioContext unavailable in restricted environments
+        // AudioContext unavailable
       }
     },
     [stopSpeakingDetector, syncPresence],
   );
 
   const stopScreenShare = useCallback(() => {
-    const stream = localScreenStreamRef.current;
-    if (stream) {
-      for (const track of stream.getTracks()) {
+    if (localScreenStreamRef.current) {
+      for (const track of localScreenStreamRef.current.getTracks()) {
         track.stop();
       }
       localScreenStreamRef.current = null;
     }
-
-    for (const [peerId, pc] of peersRef.current.entries()) {
-      const senders = screenSendersRef.current.get(peerId) ?? [];
-      for (const sender of senders) {
-        try {
-          pc.removeTrack(sender);
-        } catch {
-          // Ignore already removed sender
-        }
-      }
-      screenSendersRef.current.delete(peerId);
-      if (senders.length > 0 && pc.signalingState === 'stable') {
-        void sendOfferToPeer(peerId, pc);
-      }
-    }
-
     setLocalScreenStream(null);
     setIsScreenSharing(false);
     presenceFlagsRef.current.isScreenSharing = false;
+
+    for (const [peerId, senders] of screenSendersRef.current.entries()) {
+      const pc = peersRef.current.get(peerId);
+      if (pc) {
+        for (const sender of senders) {
+          try {
+            pc.removeTrack(sender);
+          } catch {
+            // Ignore
+          }
+        }
+        if (pc.signalingState === 'stable') {
+          void sendOfferToPeer(peerId, pc);
+        }
+      }
+    }
+    screenSendersRef.current.clear();
     void syncPresence();
   }, [sendOfferToPeer, syncPresence]);
 
   const cleanupVoice = useCallback(async () => {
     stopSpeakingDetector();
+    await clearAllOutgoingRings(true);
 
     if (localScreenStreamRef.current) {
       for (const track of localScreenStreamRef.current.getTracks()) {
@@ -404,7 +505,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
       try {
         await channel.untrack();
       } catch {
-        // Ignore untrack failures on teardown
+        // Ignore
       }
       await supabase.removeChannel(channel);
     }
@@ -422,15 +523,21 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     setLocalScreenStream(null);
     setIsConnected(false);
     setActiveVoiceRoomId(null);
+    setConnectedAt(null);
     setIsMuted(false);
     setIsDeafened(false);
     setIsScreenSharing(false);
-  }, [closePeer, stopSpeakingDetector]);
+  }, [clearAllOutgoingRings, closePeer, stopSpeakingDetector]);
 
   const leaveVoice = useCallback(async () => {
     joinSessionRef.current += 1;
     await cleanupVoice();
   }, [cleanupVoice]);
+
+  const leaveVoiceRef = useRef(leaveVoice);
+  useEffect(() => {
+    leaveVoiceRef.current = leaveVoice;
+  }, [leaveVoice]);
 
   const joinVoice = useCallback(
     async (roomId: string, inputDeviceId?: string) => {
@@ -438,20 +545,25 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
         setVoiceError('Supabase не настроен');
         return;
       }
-      if (!userId || !roomId) {
-        return;
-      }
-
-      if (activeRoomIdRef.current === roomId && channelRef.current) {
-        return;
-      }
+      if (!userId || !roomId) return;
+      if (activeRoomIdRef.current === roomId && channelRef.current) return;
 
       const mySessionId = ++joinSessionRef.current;
       await cleanupVoice();
-      if (joinSessionRef.current !== mySessionId) {
-        return;
-      }
+      if (joinSessionRef.current !== mySessionId) return;
       setVoiceError(null);
+      setCallStatusNotice(null);
+
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        iceServersRef.current = await fetchDynamicIceServers(
+          sessionData.session?.access_token ?? null,
+        );
+      } catch {
+        iceServersRef.current = ICE_SERVERS;
+      }
+
+      if (joinSessionRef.current !== mySessionId) return;
 
       const baseAudioConstraints: MediaTrackConstraints = {
         echoCancellation: true,
@@ -477,18 +589,14 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
           });
         }
       } catch (err) {
-        if (joinSessionRef.current !== mySessionId) {
-          return;
-        }
+        if (joinSessionRef.current !== mySessionId) return;
         const message = err instanceof Error ? err.message : 'Нет доступа к микрофону';
         setVoiceError(message);
         return;
       }
 
       if (joinSessionRef.current !== mySessionId) {
-        for (const track of audioStream.getTracks()) {
-          track.stop();
-        }
+        for (const track of audioStream.getTracks()) track.stop();
         return;
       }
 
@@ -520,6 +628,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
 
         for (const participant of list) {
           if (participant.userId === userId) continue;
+          clearOutgoingRing(participant.userId);
           if (!peersRef.current.has(participant.userId) && shouldInitiateOffer(userId, participant.userId)) {
             const pc = createPeerConnection(participant.userId);
             void sendOfferToPeer(participant.userId, pc);
@@ -539,11 +648,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
           if (!data || data.toUserId !== userId) return;
           const pc = createPeerConnection(data.fromUserId);
           if (pc.signalingState !== 'stable') {
-            if (shouldInitiateOffer(userId, data.fromUserId)) {
-              // Impolite peer ignores colliding offer
-              return;
-            }
-            // Polite peer rolls back local offer before accepting remote offer
+            if (shouldInitiateOffer(userId, data.fromUserId)) return;
             await pc.setLocalDescription({ type: 'rollback' });
           }
           await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
@@ -560,8 +665,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
             } satisfies WebRtcAnswerPayload,
           });
         } catch (err) {
-          const message = err instanceof Error ? err.message : 'Ошибка обработки WebRTC offer';
-          setVoiceError(message);
+          setVoiceError(err instanceof Error ? err.message : 'Ошибка WebRTC offer');
         }
       });
 
@@ -576,8 +680,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
             await flushPendingIce(data.fromUserId, pc);
           }
         } catch (err) {
-          const message = err instanceof Error ? err.message : 'Ошибка обработки WebRTC answer';
-          setVoiceError(message);
+          setVoiceError(err instanceof Error ? err.message : 'Ошибка WebRTC answer');
         }
       });
 
@@ -593,16 +696,8 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
             queue.push(data.candidate);
             pendingIceRef.current.set(data.fromUserId, queue);
           }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Ошибка обработки ICE-кандидата';
-          setVoiceError(message);
-        }
-      });
-
-      channel.on('broadcast', { event: 'voice_invite' }, ({ payload }) => {
-        const data = payload as VoiceInvitePayload;
-        if (data && data.toUserId === userId) {
-          setIncomingVoiceInvite(data);
+        } catch {
+          // Ignore stale ICE
         }
       });
 
@@ -610,6 +705,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
         if (status === 'SUBSCRIBED') {
           setIsConnected(true);
           setActiveVoiceRoomId(roomId);
+          setConnectedAt((prev) => prev ?? Date.now());
           void syncPresence();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           setVoiceError('Ошибка подключения к голосовому каналу');
@@ -618,6 +714,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     },
     [
       cleanupVoice,
+      clearOutgoingRing,
       closePeer,
       createPeerConnection,
       flushPendingIce,
@@ -628,12 +725,197 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     ],
   );
 
+  // Global incoming call channel (always active across all tabs)
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    const client = supabase;
+    const callCh = client.channel(`user-calls:${userId}`, {
+      config: { broadcast: { self: false } },
+    });
+
+    callCh.on('broadcast', { event: 'call_ring' }, ({ payload }) => {
+      const data = payload as VoiceInvitePayload;
+      if (!data || data.toUserId !== userId) return;
+      if (activeRoomIdRef.current === data.roomId) return;
+      setIncomingVoiceInvite(data);
+    });
+
+    callCh.on('broadcast', { event: 'call_cancel' }, ({ payload }) => {
+      const data = payload as { callId?: string };
+      setIncomingVoiceInvite((prev) => {
+        if (!prev) return null;
+        if (!data?.callId || prev.callId === data.callId) return null;
+        return prev;
+      });
+    });
+
+    callCh.on('broadcast', { event: 'call_accept' }, ({ payload }) => {
+      const data = payload as { fromUserId?: string };
+      if (data?.fromUserId) {
+        clearOutgoingRing(data.fromUserId);
+      }
+    });
+
+    callCh.on('broadcast', { event: 'call_decline' }, ({ payload }) => {
+      const data = payload as {
+        fromUserId?: string;
+        fromHandle?: string;
+        roomType?: 'dm' | 'group';
+      };
+      if (!data?.fromUserId) return;
+      const target = outgoingRingsRef.current.find((r) => r.userId === data.fromUserId);
+      clearOutgoingRing(data.fromUserId);
+      const label = data.fromHandle ? `@${data.fromHandle}` : 'Пользователь';
+      setCallStatusNotice(`${label} отклонил(а) вызов`);
+
+      if ((target?.roomType ?? data.roomType) === 'dm') {
+        void leaveVoiceRef.current();
+      }
+    });
+
+    callCh.subscribe();
+    return () => {
+      void client.removeChannel(callCh);
+    };
+  }, [clearOutgoingRing, userId]);
+
+  const startCall = useCallback(
+    async ({
+      roomId,
+      roomType,
+      roomName,
+      targets,
+      inputDeviceId,
+    }: {
+      roomId: string;
+      roomType: 'dm' | 'group';
+      roomName?: string;
+      targets: Array<{ userId: string; handle: string }>;
+      inputDeviceId?: string;
+    }) => {
+      await joinVoice(roomId, inputDeviceId);
+      if (!activeRoomIdRef.current) return;
+
+      for (const target of targets) {
+        if (!target.userId || target.userId === userId) continue;
+        clearOutgoingRing(target.userId);
+        const callId = `${userId}-${target.userId}-${Date.now()}`;
+        const ringEntry: OutgoingRingTarget = {
+          userId: target.userId,
+          handle: target.handle,
+          callId,
+          roomId,
+          roomType,
+        };
+        outgoingRingsRef.current = [...outgoingRingsRef.current, ringEntry];
+        setOutgoingRings([...outgoingRingsRef.current]);
+
+        void sendSignalToUser(target.userId, 'call_ring', {
+          callId,
+          roomId,
+          roomType,
+          roomName,
+          fromUserId: userId,
+          fromHandle: handle,
+          fromDisplayName: displayName,
+          toUserId: target.userId,
+        } satisfies VoiceInvitePayload);
+
+        const timer = setTimeout(() => {
+          const stillWaiting = outgoingRingsRef.current.find(
+            (r) => r.userId === target.userId && r.callId === callId,
+          );
+          if (!stillWaiting) return;
+          clearOutgoingRing(target.userId);
+          void sendSignalToUser(target.userId, 'call_cancel', {
+            callId,
+            fromUserId: userId,
+          });
+          if (roomType === 'dm') {
+            setCallStatusNotice(`@${target.handle} не отвечает (30 сек)`);
+            void leaveVoiceRef.current();
+          } else {
+            setCallStatusNotice(`@${target.handle} не ответил(а) на вызов`);
+          }
+        }, CALL_RING_TIMEOUT_MS);
+
+        outgoingTimersRef.current.set(target.userId, timer);
+      }
+    },
+    [clearOutgoingRing, displayName, handle, joinVoice, sendSignalToUser, userId],
+  );
+
+  const cancelOutgoingCall = useCallback(
+    async (targetUserId?: string) => {
+      if (targetUserId) {
+        const ring = outgoingRingsRef.current.find((r) => r.userId === targetUserId);
+        clearOutgoingRing(targetUserId);
+        if (ring) {
+          await sendSignalToUser(targetUserId, 'call_cancel', {
+            callId: ring.callId,
+            fromUserId: userId,
+          });
+          if (ring.roomType === 'dm') {
+            await leaveVoice();
+          }
+        }
+        return;
+      }
+      await clearAllOutgoingRings(true);
+      await leaveVoice();
+    },
+    [clearAllOutgoingRings, clearOutgoingRing, leaveVoice, sendSignalToUser, userId],
+  );
+
+  const acceptIncomingCall = useCallback(
+    async (inputDeviceId?: string) => {
+      const inv = incomingVoiceInvite;
+      if (!inv) return;
+      setIncomingVoiceInvite(null);
+      await joinVoice(inv.roomId, inputDeviceId);
+      await sendSignalToUser(inv.fromUserId, 'call_accept', {
+        callId: inv.callId,
+        fromUserId: userId,
+      });
+    },
+    [incomingVoiceInvite, joinVoice, sendSignalToUser, userId],
+  );
+
+  const declineIncomingCall = useCallback(async () => {
+    const inv = incomingVoiceInvite;
+    if (!inv) return;
+    setIncomingVoiceInvite(null);
+    await sendSignalToUser(inv.fromUserId, 'call_decline', {
+      callId: inv.callId,
+      fromUserId: userId,
+      fromHandle: handle,
+      roomType: inv.roomType ?? 'group',
+    });
+  }, [handle, incomingVoiceInvite, sendSignalToUser, userId]);
+
+  const inviteMemberToVoice = useCallback(
+    async (
+      targetUserId: string,
+      targetHandle = 'оператор',
+      roomType: 'dm' | 'group' = 'group',
+      roomName?: string,
+    ) => {
+      const roomId = activeRoomIdRef.current;
+      if (!roomId || !targetUserId) return;
+      await startCall({
+        roomId,
+        roomType,
+        roomName,
+        targets: [{ userId: targetUserId, handle: targetHandle }],
+      });
+    },
+    [startCall],
+  );
+
   const toggleMute = useCallback(() => {
     const nextMuted = !presenceFlagsRef.current.isMuted;
     presenceFlagsRef.current.isMuted = nextMuted;
-    if (nextMuted) {
-      presenceFlagsRef.current.isSpeaking = false;
-    }
+    if (nextMuted) presenceFlagsRef.current.isSpeaking = false;
     if (localAudioStreamRef.current) {
       for (const track of localAudioStreamRef.current.getAudioTracks()) {
         track.enabled = !nextMuted;
@@ -646,16 +928,13 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
   const toggleDeafen = useCallback(() => {
     const nextDeafened = !presenceFlagsRef.current.isDeafened;
     presenceFlagsRef.current.isDeafened = nextDeafened;
-    if (nextDeafened) {
-      presenceFlagsRef.current.isSpeaking = false;
-    }
+    if (nextDeafened) presenceFlagsRef.current.isSpeaking = false;
     setIsDeafened(nextDeafened);
     void syncPresence();
   }, [syncPresence]);
 
   const setPeerVolume = useCallback((targetUserId: string, vol: number) => {
-    const clamped = clampPeerVolume(vol);
-    setPeerVolumes((prev) => ({ ...prev, [targetUserId]: clamped }));
+    setPeerVolumes((prev) => ({ ...prev, [targetUserId]: clampPeerVolume(vol) }));
   }, []);
 
   const startScreenShare = useCallback(
@@ -675,22 +954,22 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
             screenStream = await navigator.mediaDevices.getUserMedia(constraints);
           } catch (firstErr) {
             if (!shareAudio) throw firstErr;
-            const fallbackConstraints = buildScreenConstraints(sourceId, resolution, fps, false);
-            screenStream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+            screenStream = await navigator.mediaDevices.getUserMedia(
+              buildScreenConstraints(sourceId, resolution, fps, false),
+            );
           }
         } else {
           screenStream = await navigator.mediaDevices.getDisplayMedia(constraints);
         }
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Не удалось начать трансляцию экрана';
-        setVoiceError(message);
+        setVoiceError(
+          err instanceof Error ? err.message : 'Не удалось начать трансляцию экрана',
+        );
         return;
       }
 
       if (localScreenStreamRef.current) {
-        for (const track of localScreenStreamRef.current.getTracks()) {
-          track.stop();
-        }
+        for (const track of localScreenStreamRef.current.getTracks()) track.stop();
       }
 
       localScreenStreamRef.current = screenStream;
@@ -699,9 +978,7 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
       presenceFlagsRef.current.isScreenSharing = true;
 
       for (const track of screenStream.getVideoTracks()) {
-        track.onended = () => {
-          stopScreenShare();
-        };
+        track.onended = () => stopScreenShare();
       }
 
       for (const [peerId, pc] of peersRef.current.entries()) {
@@ -728,34 +1005,13 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     [sendOfferToPeer, stopScreenShare, syncPresence],
   );
 
-  const inviteMemberToVoice = useCallback(
-    async (targetUserId: string) => {
-      const channel = channelRef.current;
-      const roomId = activeRoomIdRef.current;
-      if (!channel || !roomId || !targetUserId) return;
-      await channel.send({
-        type: 'broadcast',
-        event: 'voice_invite',
-        payload: {
-          roomId,
-          fromUserId: userId,
-          fromHandle: handle,
-          fromDisplayName: displayName,
-          toUserId: targetUserId,
-        } satisfies VoiceInvitePayload,
-      });
-    },
-    [displayName, handle, userId],
-  );
-
   const dismissVoiceInvite = useCallback(() => {
-    setIncomingVoiceInvite(null);
-  }, []);
+    void declineIncomingCall();
+  }, [declineIncomingCall]);
 
-  const leaveVoiceRef = useRef(leaveVoice);
-  useEffect(() => {
-    leaveVoiceRef.current = leaveVoice;
-  }, [leaveVoice]);
+  const clearCallStatusNotice = useCallback(() => {
+    setCallStatusNotice(null);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -770,14 +1026,21 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     localScreenStream,
     isConnected,
     activeVoiceRoomId,
+    connectedAt,
     isMuted,
     isDeafened,
     isScreenSharing,
     voiceError,
+    callStatusNotice,
     incomingVoiceInvite,
+    outgoingRings,
     peerVolumes,
     joinVoice,
     leaveVoice,
+    startCall,
+    cancelOutgoingCall,
+    acceptIncomingCall,
+    declineIncomingCall,
     toggleMute,
     toggleDeafen,
     setPeerVolume,
@@ -785,5 +1048,6 @@ export function useVoiceChannel(options: UseVoiceChannelOptions): UseVoiceChanne
     stopScreenShare,
     inviteMemberToVoice,
     dismissVoiceInvite,
+    clearCallStatusNotice,
   };
 }

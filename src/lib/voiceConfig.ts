@@ -15,12 +15,44 @@ export const SCREEN_RESOLUTIONS: Record<ScreenResolutionKey, ScreenResolutionPre
 
 export const SCREEN_FPS_OPTIONS: readonly ScreenFpsOption[] = [30, 60];
 
+export const CALL_RING_TIMEOUT_MS = 30_000;
+
 export const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
+
+let cachedIceServers: { servers: RTCIceServer[]; expiresAt: number } | null = null;
+
+export async function fetchDynamicIceServers(accessToken?: string | null): Promise<RTCIceServer[]> {
+  if (cachedIceServers && Date.now() < cachedIceServers.expiresAt) {
+    return cachedIceServers.servers;
+  }
+  const workerUrl = (import.meta.env.VITE_WORKER_URL as string | undefined)?.trim();
+  if (!workerUrl || !accessToken) {
+    return ICE_SERVERS;
+  }
+  try {
+    const res = await fetch(`${workerUrl.replace(/\/+$/, '')}/voice/ice-servers`, {
+      signal: AbortSignal.timeout(5000),
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return ICE_SERVERS;
+    const data = (await res.json()) as { ok?: boolean; iceServers?: RTCIceServer[] };
+    if (data.ok && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+      cachedIceServers = {
+        servers: data.iceServers,
+        expiresAt: Date.now() + 60 * 60 * 1000,
+      };
+      return data.iceServers;
+    }
+  } catch {
+    // Fallback to STUN
+  }
+  return ICE_SERVERS;
+}
 
 export function buildScreenConstraints(
   sourceId?: string | null,

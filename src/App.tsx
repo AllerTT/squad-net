@@ -114,7 +114,6 @@ export function App() {
   const [updaterDownloadUrl, setUpdaterDownloadUrl] = useState<string | null>(null);
   const [sessionExpiredReason, setSessionExpiredReason] = useState<string | null>(null);
   const explicitLogoutRef = useRef(false);
-  const lastSessionRecoveryAtRef = useRef(0);
 
   const voice = useVoiceChannel({
     userId: currentUser?.id ?? '',
@@ -513,35 +512,8 @@ export function App() {
           setCurrentUser(null);
           return;
         }
-        // Recover silently if Supabase emitted SIGNED_OUT during a transient refresh hiccup (max once per 60s)
-        const now = Date.now();
-        if (now - lastSessionRecoveryAtRef.current < 60_000) {
-          return;
-        }
-        lastSessionRecoveryAtRef.current = now;
-        void (async () => {
-          const cfg = getAppConfig();
-          const saved = cfg.rememberMe ? (cfg.savedSession ?? (await getSavedSession())) : null;
-          if (saved?.access_token && saved?.refresh_token && supabase) {
-            const { data, error: restoreErr } = await supabase.auth.setSession({
-              access_token: saved.access_token,
-              refresh_token: saved.refresh_token,
-            });
-            if (data.session?.access_token && data.session?.refresh_token) {
-              setSessionExpiredReason(null);
-              void saveAuthSession({
-                access_token: data.session.access_token,
-                refresh_token: data.session.refresh_token,
-              });
-              return;
-            }
-            setSessionExpiredReason(
-              restoreErr?.message || 'Сессия Supabase была отозвана или истекла',
-            );
-          } else {
-            setSessionExpiredReason('Сессия Supabase истекла');
-          }
-        })();
+        // Never call setSession() inside onAuthStateChange — it triggers a /token refresh loop on 429!
+        setSessionExpiredReason('Сессия Supabase была сброшена — войдите заново');
       } else if (
         (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') &&
         session?.access_token &&
@@ -1040,10 +1012,14 @@ export function App() {
             streamerMode={streamerMode}
             onAccept={() => {
               const roomId = activeIncomingInvite.roomId;
-              voice.dismissVoiceInvite();
+              const isDirectCall = Boolean(voice.incomingVoiceInvite);
               setExternalVoiceInvite(null);
+              if (isDirectCall) {
+                void voice.acceptIncomingCall(getAppConfig().voiceInputDeviceId);
+              } else if (roomId) {
+                void voice.joinVoice(roomId, getAppConfig().voiceInputDeviceId);
+              }
               if (roomId) {
-                void voice.joinVoice(roomId);
                 setRequestedActiveRoomId(roomId);
                 setActiveRoomId(roomId);
               }
@@ -1051,7 +1027,7 @@ export function App() {
               setOpenVoicePanelKey((k) => k + 1);
             }}
             onDecline={() => {
-              voice.dismissVoiceInvite();
+              void voice.declineIncomingCall();
               setExternalVoiceInvite(null);
             }}
           />

@@ -391,7 +391,8 @@ export function VoiceChannelPanel({
   };
 
   const handleInviteMember = async (member: RoomMember) => {
-    await voice.inviteMemberToVoice(member.user_id);
+    const targetHandle = member.profile?.handle ?? 'оператор';
+    await voice.inviteMemberToVoice(member.user_id, targetHandle, 'group', roomTitle);
     await onSendVoiceInvitePing?.(member);
     setInvitedUserIds((prev) => ({ ...prev, [member.user_id]: true }));
   };
@@ -437,10 +438,41 @@ export function VoiceChannelPanel({
           </button>
         </div>
 
-        {/* Error */}
+        {/* Error / Call Status / Outgoing Rings */}
         {voice.voiceError && (
           <div className="border-b border-red-500/40 bg-red-500/10 px-4 py-2 font-mono text-xs text-red-400">
             {voice.voiceError}
+          </div>
+        )}
+        {voice.callStatusNotice && (
+          <div className="flex items-center justify-between border-b border-[#FB923C]/40 bg-[#FB923C]/10 px-4 py-2 font-mono text-xs text-[#FB923C]">
+            <span>{voice.callStatusNotice}</span>
+            <button
+              type="button"
+              onClick={voice.clearCallStatusNotice}
+              className="text-[#FB923C] hover:text-[#F4F4F5]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        {voice.outgoingRings.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#84CC16]/40 bg-[#84CC16]/10 px-4 py-2 font-mono text-xs text-[#84CC16]">
+            <span className="flex items-center gap-2">
+              <PhoneCall className="h-3.5 w-3.5 animate-pulse" />
+              Вызов:{' '}
+              {voice.outgoingRings
+                .map((r) => (streamerMode ? '@***' : `@${r.handle}`))
+                .join(', ')}{' '}
+              (ожидание ответа до 30 сек...)
+            </span>
+            <button
+              type="button"
+              onClick={() => void voice.cancelOutgoingCall()}
+              className="border border-red-500/60 bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-400 hover:bg-red-500 hover:text-[#141417]"
+            >
+              [ СБРОСИТЬ ВЫЗОВ ]
+            </button>
           </div>
         )}
 

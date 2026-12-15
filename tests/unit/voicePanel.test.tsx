@@ -15,14 +15,21 @@ function createMockVoice(overrides: Partial<UseVoiceChannelResult> = {}): UseVoi
     localScreenStream: null,
     isConnected: false,
     activeVoiceRoomId: null,
+    connectedAt: null,
     isMuted: false,
     isDeafened: false,
     isScreenSharing: false,
     voiceError: null,
+    callStatusNotice: null,
     incomingVoiceInvite: null,
+    outgoingRings: [],
     peerVolumes: {},
     joinVoice: vi.fn().mockResolvedValue(undefined),
     leaveVoice: vi.fn().mockResolvedValue(undefined),
+    startCall: vi.fn().mockResolvedValue(undefined),
+    cancelOutgoingCall: vi.fn().mockResolvedValue(undefined),
+    acceptIncomingCall: vi.fn().mockResolvedValue(undefined),
+    declineIncomingCall: vi.fn().mockResolvedValue(undefined),
     toggleMute: vi.fn(),
     toggleDeafen: vi.fn(),
     setPeerVolume: vi.fn(),
@@ -30,6 +37,7 @@ function createMockVoice(overrides: Partial<UseVoiceChannelResult> = {}): UseVoi
     stopScreenShare: vi.fn(),
     inviteMemberToVoice: vi.fn().mockResolvedValue(undefined),
     dismissVoiceInvite: vi.fn(),
+    clearCallStatusNotice: vi.fn(),
     ...overrides,
   };
 }
@@ -284,7 +292,7 @@ describe('VoiceChannelPanel', () => {
     expect(inviteButtons.length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(inviteButtons[0]);
-    expect(voice.inviteMemberToVoice).toHaveBeenCalledWith('u-2');
+    expect(voice.inviteMemberToVoice).toHaveBeenCalledWith('u-2', 'kayzer', 'group', '#ОСНОВНОЙ');
     await waitFor(() => {
       expect(onSendVoiceInvitePing).toHaveBeenCalledWith(roomMembers[1]);
     });

@@ -32,6 +32,7 @@ import {
   Square,
   Trash2,
   UserMinus,
+  UserPlus,
   Users,
   X,
   Zap,
@@ -69,6 +70,7 @@ import {
   useVoiceChannel,
   type UseVoiceChannelResult,
   type VoiceInvitePayload,
+  type VoiceParticipant,
 } from '../../hooks/useVoiceChannel';
 import { chatService } from '../../services/chatService';
 import { economyService } from '../../services/economyService';
@@ -165,6 +167,8 @@ export function ChatsView({
   const [roomMissions, setRoomMissions] = useState<Mission[]>([]);
   const [verifyingMissionId, setVerifyingMissionId] = useState<string | null>(null);
   const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
+  const [showAddMemberList, setShowAddMemberList] = useState(false);
+  const [activeRoomVoiceParticipants, setActiveRoomVoiceParticipants] = useState<VoiceParticipant[]>([]);
   const gaussNextIntervalRef = useRef<number>(pickRandomGaussIntervalMs());
 
   const [draft, setDraft] = useState('');
@@ -362,6 +366,35 @@ export function ChatsView({
   useEffect(() => {
     void loadInitialData();
   }, [loadInitialData]);
+
+  // Watch active room's voice channel presence even before joining (Discord-style join bar)
+  useEffect(() => {
+    const isConnectedHere = voice.isConnected && voice.activeVoiceRoomId === activeRoomId;
+    if (!activeRoomId || isConnectedHere || !supabase) {
+      setActiveRoomVoiceParticipants([]);
+      return;
+    }
+    const client = supabase;
+    const ch = client.channel(`voice-room:${activeRoomId}`, {
+      config: { presence: { key: `room-bar-${currentUser.id}` } },
+    });
+    ch.on('presence', { event: 'sync' }, () => {
+      const state = ch.presenceState<VoiceParticipant>();
+      const byUser = new Map<string, VoiceParticipant>();
+      for (const entries of Object.values(state)) {
+        for (const entry of entries) {
+          if (entry && entry.userId) {
+            byUser.set(entry.userId, entry);
+          }
+        }
+      }
+      setActiveRoomVoiceParticipants(Array.from(byUser.values()));
+    });
+    ch.subscribe();
+    return () => {
+      void client.removeChannel(ch);
+    };
+  }, [activeRoomId, voice.isConnected, voice.activeVoiceRoomId, currentUser.id]);
 
   // Sync Always-On-Top Electron Game Overlay while in voice
   useEffect(() => {
@@ -1853,6 +1886,43 @@ export function ChatsView({
     }
   };
 
+  const handleAddMemberToRoom = async (friend: Profile) => {
+    if (!activeRoom || activeRoom.type !== 'group') return;
+    setError(null);
+    try {
+      await chatService.addRoomMember(activeRoom.id, friend.id);
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.id === activeRoom.id
+            ? {
+                ...r,
+                members: [
+                  ...r.members,
+                  {
+                    room_id: activeRoom.id,
+                    user_id: friend.id,
+                    role: 'member',
+                    last_read_at: new Date().toISOString(),
+                    joined_at: new Date().toISOString(),
+                    profile: friend,
+                  },
+                ],
+              }
+            : r,
+        ),
+      );
+      await chatService.sendMessage({
+        roomId: activeRoom.id,
+        senderId: currentUser.id,
+        content: `@${friend.handle} добавлен(а) в канал`,
+        messageType: 'system',
+        metadata: { kind: 'member_added', target_user_id: friend.id },
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось добавить участника');
+    }
+  };
+
   const typingList = Object.values(typingUsers);
   const onlineCount =
     activeRoom?.members.filter(
@@ -1949,10 +2019,23 @@ export function ChatsView({
                 <button
                   type="button"
                   onClick={() => {
+                    if (activeRoom.type === 'dm') {
+                      const other = activeRoom.members.find(
+                        (m) => m.user_id !== currentUser.id,
+                      )?.profile;
+                      if (other && !(voice.isConnected && voice.activeVoiceRoomId === activeRoom.id)) {
+                        void voice.startCall({
+                          roomId: activeRoom.id,
+                          roomType: 'dm',
+                          targets: [{ userId: other.id, handle: other.handle }],
+                          inputDeviceId: getAppConfig().voiceInputDeviceId,
+                        });
+                      }
+                    }
                     setVoicePanelRoomId(activeRoom.id);
                     setIsVoicePanelOpen(true);
                   }}
-                  title="Открыть голосовой чат комнаты"
+                  title={activeRoom.type === 'dm' ? 'Позвонить другу' : 'Открыть голосовой чат комнаты'}
                   className={`flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] font-bold transition-colors ${
                     voice.isConnected && voice.activeVoiceRoomId === activeRoom.id
                       ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
@@ -1966,10 +2049,15 @@ export function ChatsView({
                       <span className="h-2 w-2 rounded-full bg-[#84CC16] animate-pulse" />
                       [ ВОЙС ЧАТ ({voice.participants.length}) ]
                     </>
+                  ) : activeRoomVoiceParticipants.length > 0 ? (
+                    <>
+                      <span className="h-2 w-2 rounded-full bg-[#FB923C] animate-pulse" />
+                      [ ВОЙС ЧАТ ({activeRoomVoiceParticipants.length}) ]
+                    </>
                   ) : (
                     <>
                       <PhoneCall className="h-3.5 w-3.5" />
-                      [ ВОЙС ЧАТ ]
+                      {activeRoom.type === 'dm' ? '[ ПОЗВОНИТЬ ]' : '[ ВОЙС ЧАТ ]'}
                     </>
                   )}
                 </button>
@@ -2121,8 +2209,46 @@ export function ChatsView({
                           activeRoom.members.some(
                             (m) => m.user_id === currentUser.id && m.role === 'admin',
                           );
+                        const addableFriends = friends.filter(
+                          (f) => !activeRoom.members.some((m) => m.user_id === f.id),
+                        );
                         return (
                           <div className="mt-2 space-y-1.5 border-t border-[#2E2E34] pt-2">
+                            {isAdminOrOwner && (
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowAddMemberList((v) => !v)}
+                                  className="flex w-full items-center justify-center gap-1.5 border border-[#84CC16]/50 bg-[#84CC16]/10 px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#84CC16] transition-colors hover:bg-[#84CC16] hover:text-[#141417]"
+                                >
+                                  <UserPlus className="h-3.5 w-3.5" />
+                                  [ + ДОБАВИТЬ В КАНАЛ ]
+                                </button>
+                                {showAddMemberList && (
+                                  <div className="mt-1.5 max-h-32 space-y-1 overflow-y-auto border border-[#2E2E34] bg-[#141417] p-1.5">
+                                    {addableFriends.length === 0 ? (
+                                      <p className="px-1 py-1 font-mono text-[10px] text-[#71717A]">
+                                        Все друзья уже в канале
+                                      </p>
+                                    ) : (
+                                      addableFriends.map((f) => (
+                                        <button
+                                          key={f.id}
+                                          type="button"
+                                          onClick={() => void handleAddMemberToRoom(f)}
+                                          className="flex w-full items-center justify-between border border-[#2E2E34] bg-[#1E1E22] px-2 py-1 font-mono text-[10px] text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]"
+                                        >
+                                          <span className="truncate">
+                                            @{streamerMode ? '***' : f.handle}
+                                          </span>
+                                          <span className="font-bold text-[#84CC16]">[ + ]</span>
+                                        </button>
+                                      ))
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                             {isAdminOrOwner && (
                               <button
                                 type="button"
@@ -2233,6 +2359,44 @@ export function ChatsView({
             </button>
           </div>
         )}
+
+        {voice.callStatusNotice && (
+          <div className="flex items-center justify-between border-b border-[#FB923C]/40 bg-[#FB923C]/10 px-4 py-1.5 font-mono text-xs text-[#FB923C]">
+            <span>{voice.callStatusNotice}</span>
+            <button type="button" onClick={voice.clearCallStatusNotice}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {activeRoom &&
+          activeRoomVoiceParticipants.length > 0 &&
+          !(voice.isConnected && voice.activeVoiceRoomId === activeRoom.id) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#84CC16]/50 bg-[#18181B] px-4 py-2 font-mono text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#84CC16] animate-pulse" />
+                <span className="font-bold text-[#84CC16]">
+                  В ГОЛОСОВОМ КАНАЛЕ ({activeRoomVoiceParticipants.length}):
+                </span>
+                <span className="truncate text-[#F4F4F5]">
+                  {activeRoomVoiceParticipants
+                    .map((p) => (streamerMode ? '@***' : `@${p.handle}`))
+                    .join(', ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoicePanelRoomId(activeRoom.id);
+                  void voice.joinVoice(activeRoom.id, getAppConfig().voiceInputDeviceId);
+                  setIsVoicePanelOpen(true);
+                }}
+                className="shrink-0 border border-[#84CC16] bg-[#84CC16] px-3 py-1 font-mono text-[11px] font-bold text-[#141417] hover:bg-[#a3e635]"
+              >
+                [ ВОЙТИ В ГОЛОС ]
+              </button>
+            </div>
+          )}
 
         {entranceNotice && (
           <div className="border-b border-[#84CC16]/40 bg-[#84CC16]/10 px-4 py-1.5 font-mono text-xs font-bold text-[#84CC16]">
