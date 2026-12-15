@@ -9,6 +9,7 @@ import {
   MicOff,
   Headphones,
   HeadphoneOff,
+  GripHorizontal,
 } from 'lucide-react';
 import type { UserStatus } from '../../types/domain';
 import type { TabId } from '../../types/navigation';
@@ -30,6 +31,9 @@ interface NavRailProps {
   onToggleVoiceMute?: () => void;
   onToggleVoiceDeafen?: () => void;
   userAvatarUrl?: string | null;
+  orientation?: 'vertical' | 'horizontal';
+  onStartDockDrag?: () => void;
+  onEndDockDrag?: () => void;
 }
 
 const STATUS_OPTIONS: Array<{
@@ -91,6 +95,9 @@ export function NavRail({
   onToggleVoiceMute,
   onToggleVoiceDeafen,
   userAvatarUrl,
+  orientation = 'vertical',
+  onStartDockDrag,
+  onEndDockDrag,
 }: NavRailProps) {
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
@@ -154,13 +161,100 @@ export function NavRail({
           : userStatus === 'НЕ БЕСПОКОИТЬ'
             ? 'text-red-400'
             : 'text-[#84CC16]';
+  const orderedNavItems = navOrder
+    .map((id) => NAV_ITEMS.find((item) => item.id === id))
+    .filter((item): item is NavItem => Boolean(item));
+
+  if (orientation === 'horizontal') {
+    return (
+      <aside className="w-full shrink-0 bg-[#18181B] border-y border-[#2E2E34] px-3 py-1.5 flex items-center justify-between gap-3 select-none">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            draggable
+            title="Перетащите панель навигации к любому краю экрана"
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', 'dock:nav');
+              onStartDockDrag?.();
+            }}
+            onDragEnd={() => onEndDockDrag?.()}
+            className="cursor-grab active:cursor-grabbing text-[#71717A] hover:text-[#84CC16] p-1"
+          >
+            <GripHorizontal className="h-4 w-4" />
+          </div>
+          <nav aria-label="Основная навигация" className="flex items-center gap-1.5 flex-wrap">
+            {orderedNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              const showBadge = item.id === 'chats' && unreadCount > 0;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  draggable
+                  onDragStart={() => setDragTabId(item.id)}
+                  onDragOver={(e) => {
+                    if (dragTabId && dragTabId !== item.id) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (!dragTabId || dragTabId === item.id) return;
+                    const next = [...navOrder];
+                    const fromIdx = next.indexOf(dragTabId);
+                    const toIdx = next.indexOf(item.id);
+                    if (fromIdx === -1 || toIdx === -1) return;
+                    next.splice(fromIdx, 1);
+                    next.splice(toIdx, 0, dragTabId);
+                    setNavOrder(next);
+                    setDragTabId(null);
+                    void saveAppConfig({ navOrder: next });
+                  }}
+                  onDragEnd={() => setDragTabId(null)}
+                  onClick={() => onTabChange(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 font-mono text-xs transition-all ${
+                    isActive
+                      ? 'bg-[#84CC16] text-[#141417] border-[#84CC16] font-semibold'
+                      : 'bg-[#1E1E22] text-[#A1A1AA] border-[#2E2E34] hover:text-[#F4F4F5] hover:bg-[#242429]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                  {showBadge && (
+                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#FB923C] text-[#141417] font-mono text-[10px] font-bold flex items-center justify-center">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+        <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+          <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
+          <span className="text-[#F4F4F5] font-semibold truncate max-w-[120px]">{userHandle}</span>
+          <span className={statusTextClass}>[{userStatus}]</span>
+        </div>
+      </aside>
+    );
+  }
+
   return (
-    <aside className="w-[76px] md:w-[92px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col items-center justify-between py-3 px-1.5 md:px-2 select-none">
-      <nav aria-label="Основная навигация" className="w-full flex flex-col gap-2">
-        {navOrder
-          .map((id) => NAV_ITEMS.find((item) => item.id === id))
-          .filter((item): item is NavItem => Boolean(item))
-          .map((item) => {
+    <aside className="w-[76px] md:w-[92px] shrink-0 bg-[#18181B] border-x border-[#2E2E34] flex flex-col items-center justify-between py-2 px-1.5 md:px-2 select-none">
+      <div className="w-full flex flex-col items-center gap-1.5">
+        <div
+          draggable
+          title="Перетащите панель навигации к любому краю экрана"
+          onDragStart={(e) => {
+            e.dataTransfer.setData('text/plain', 'dock:nav');
+            onStartDockDrag?.();
+          }}
+          onDragEnd={() => onEndDockDrag?.()}
+          className="w-full flex items-center justify-center py-0.5 cursor-grab active:cursor-grabbing text-[#52525B] hover:text-[#84CC16]"
+        >
+          <GripHorizontal className="h-3.5 w-3.5" />
+        </div>
+        <nav aria-label="Основная навигация" className="w-full flex flex-col gap-2">
+        {orderedNavItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           const showBadge = item.id === 'chats' && unreadCount > 0;
@@ -216,6 +310,7 @@ export function NavRail({
           );
         })}
       </nav>
+      </div>
 
       <div ref={statusContainerRef} className="relative w-full pt-3 border-t border-[#2E2E34]">
         {isVoiceConnected && (

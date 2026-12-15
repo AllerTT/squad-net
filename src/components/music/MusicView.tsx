@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ListenTogetherMode } from '../../hooks/useAudioPlayer';
-import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
+import { getAppConfig, saveAppConfig, type SideDock } from '../../lib/appConfig';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { friendsService } from '../../services/friendsService';
 import { musicService, trackToPlayerTrack } from '../../services/musicService';
@@ -101,6 +101,14 @@ export function MusicView({
   const [musicLibraryWidth, setMusicLibraryWidth] = useState<number>(
     () => getAppConfig().musicLibraryWidth,
   );
+  const [musicSidebarDock, setMusicSidebarDock] = useState<SideDock>(
+    () => getAppConfig().musicSidebarDock,
+  );
+  const [musicRightOrder, setMusicRightOrder] = useState<string[]>(
+    () => getAppConfig().musicRightOrder,
+  );
+  const [draggingMusicSidebar, setDraggingMusicSidebar] = useState(false);
+  const [draggedRightCard, setDraggedRightCard] = useState<string | null>(null);
   const [downloadDir, setDownloadDir] = useState<string>(
     () => getAppConfig().musicDownloadDir,
   );
@@ -110,6 +118,8 @@ export function MusicView({
     const sync = () => {
       const cfg = getAppConfig();
       setMusicLibraryWidth(cfg.musicLibraryWidth);
+      setMusicSidebarDock(cfg.musicSidebarDock);
+      setMusicRightOrder(cfg.musicRightOrder);
       setDownloadDir(cfg.musicDownloadDir);
     };
     window.addEventListener('squad:app-config-changed', sync);
@@ -122,7 +132,8 @@ export function MusicView({
     const startW = musicLibraryWidth;
     let latestW = startW;
     const onMove = (ev: MouseEvent) => {
-      latestW = Math.min(620, Math.max(260, Math.round(startW + (ev.clientX - startX))));
+      const delta = musicSidebarDock === 'right' ? startX - ev.clientX : ev.clientX - startX;
+      latestW = Math.min(620, Math.max(260, Math.round(startW + delta)));
       setMusicLibraryWidth(latestW);
     };
     const onUp = () => {
@@ -424,19 +435,52 @@ export function MusicView({
   const activeTrackCount =
     libraryTab === 'friends' ? filteredFriendsTracks.length : filteredMyTracks.length;
 
+  const reorderRightCard = (targetId: string) => {
+    if (!draggedRightCard || draggedRightCard === targetId) return;
+    const next = [...musicRightOrder];
+    const fromIdx = next.indexOf(draggedRightCard);
+    const toIdx = next.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, draggedRightCard);
+    setMusicRightOrder(next);
+    setDraggedRightCard(null);
+    void saveAppConfig({ musicRightOrder: next });
+  };
+
   return (
-    <div className="h-full w-full flex bg-[#141417] text-[#F4F4F5] overflow-hidden">
+    <div
+      className={`relative h-full w-full flex bg-[#141417] text-[#F4F4F5] overflow-hidden ${
+        musicSidebarDock === 'right' ? 'flex-row-reverse' : 'flex-row'
+      }`}
+    >
       {/* Left Library Column */}
       <aside
         style={{ width: `${musicLibraryWidth}px` }}
-        className="relative shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col min-w-[260px] max-w-[620px]"
+        className={`relative shrink-0 bg-[#18181B] flex flex-col min-w-[260px] max-w-[620px] ${
+          musicSidebarDock === 'right' ? 'border-l border-[#2E2E34]' : 'border-r border-[#2E2E34]'
+        }`}
       >
+        <div
+          draggable
+          title="Перетащите панель библиотеки влево или вправо"
+          onDragStart={(e) => {
+            e.dataTransfer.setData('text/plain', 'dock:music-sidebar');
+            setDraggingMusicSidebar(true);
+          }}
+          onDragEnd={() => setDraggingMusicSidebar(false)}
+          className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
+        >
+          ⋮⋮ БИБЛИОТЕКА
+        </div>
         <div
           role="separator"
           aria-orientation="vertical"
           title="Потяните для изменения ширины окна музыки"
           onMouseDown={handleStartResizeLibrary}
-          className="absolute right-0 top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60"
+          className={`absolute top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60 ${
+            musicSidebarDock === 'right' ? 'left-0' : 'right-0'
+          }`}
         />
         <div className="p-4 border-b border-[#2E2E34] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
@@ -966,8 +1010,40 @@ export function MusicView({
           </div>
         )}
 
+        {draggingMusicSidebar && (
+          <div className="pointer-events-auto absolute inset-0 z-50 flex justify-between bg-black/30 p-3 font-mono text-xs font-bold">
+            {(['left', 'right'] as const).map((side) => (
+              <div
+                key={side}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setMusicSidebarDock(side);
+                  setDraggingMusicSidebar(false);
+                  void saveAppConfig({ musicSidebarDock: side });
+                }}
+                className="flex w-28 items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/85 text-[#84CC16] hover:bg-[#84CC16]/20"
+              >
+                {side === 'left' ? '◀ ВЛЕВО' : 'ВПРАВО ▶'}
+              </div>
+            ))}
+          </div>
+        )}
         {/* Listen Together Panel */}
-        <section className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3">
+        <section
+          draggable
+          onDragStart={() => setDraggedRightCard('listen_together')}
+          onDragOver={(e) => {
+            if (draggedRightCard && draggedRightCard !== 'listen_together') e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            reorderRightCard('listen_together');
+          }}
+          onDragEnd={() => setDraggedRightCard(null)}
+          style={{ order: musicRightOrder.indexOf('listen_together') }}
+          className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 cursor-grab active:cursor-grabbing"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Radio className="w-4 h-4 text-[#FB923C]" />
@@ -1051,7 +1127,20 @@ export function MusicView({
         </section>
 
         {/* Add Track By Link */}
-        <section className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3">
+        <section
+          draggable
+          onDragStart={() => setDraggedRightCard('add_link')}
+          onDragOver={(e) => {
+            if (draggedRightCard && draggedRightCard !== 'add_link') e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            reorderRightCard('add_link');
+          }}
+          onDragEnd={() => setDraggedRightCard(null)}
+          style={{ order: musicRightOrder.indexOf('add_link') }}
+          className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 cursor-grab active:cursor-grabbing"
+        >
           <div className="flex items-center gap-2">
             <Link2 className="w-4 h-4 text-[#84CC16]" />
             <h3 className="font-mono text-xs font-semibold text-[#F4F4F5]">
@@ -1100,7 +1189,20 @@ export function MusicView({
         </section>
 
         {/* Remote Search */}
-        <section className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 flex-1 min-h-[240px]">
+        <section
+          draggable
+          onDragStart={() => setDraggedRightCard('search')}
+          onDragOver={(e) => {
+            if (draggedRightCard && draggedRightCard !== 'search') e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            reorderRightCard('search');
+          }}
+          onDragEnd={() => setDraggedRightCard(null)}
+          style={{ order: musicRightOrder.indexOf('search') }}
+          className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 flex-1 min-h-[240px] cursor-grab active:cursor-grabbing"
+        >
           <div className="flex items-center gap-2">
             <Disc3 className="w-4 h-4 text-[#84CC16]" />
             <h3 className="font-mono text-xs font-semibold text-[#F4F4F5]">

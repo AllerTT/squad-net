@@ -37,6 +37,9 @@ export type PlayerBarProps = {
   visualizerGlowColor?: string;
   bassPulseEnabled?: boolean;
   bassPulseColor?: string;
+  orientation?: 'horizontal' | 'vertical';
+  onStartDockDrag?: () => void;
+  onEndDockDrag?: () => void;
 };
 
 export type AppShellProps = {

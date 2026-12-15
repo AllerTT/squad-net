@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import { computeSharedGames } from '../../lib/sharedGames';
 import { renderAiRichText } from '../../lib/aiMarkup';
 import { supabase } from '../../lib/supabase';
@@ -123,6 +124,29 @@ export function GamesAiView({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isBetModalOpen, setIsBetModalOpen] = useState(false);
+  const [gamesColOrder, setGamesColOrder] = useState<string[]>(
+    () => getAppConfig().gamesColOrder,
+  );
+  const [draggedGamesCol, setDraggedGamesCol] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setGamesColOrder(getAppConfig().gamesColOrder);
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
+
+  const reorderGamesCol = (targetId: string) => {
+    if (!draggedGamesCol || draggedGamesCol === targetId) return;
+    const next = [...gamesColOrder];
+    const fromIdx = next.indexOf(draggedGamesCol);
+    const toIdx = next.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, draggedGamesCol);
+    setGamesColOrder(next);
+    setDraggedGamesCol(null);
+    void saveAppConfig({ gamesColOrder: next });
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -594,9 +618,22 @@ export function GamesAiView({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto lg:overflow-hidden p-3 lg:p-4 lg:grid-cols-12">
-        {/* LEFT COLUMN: SHARED GAMES */}
-        <section className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto border border-[#2E2E34] bg-[#18181B] lg:col-span-4">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto lg:overflow-hidden p-3 lg:p-4 lg:grid-cols-3">
+        {/* COLUMN: SHARED GAMES */}
+        <section
+          draggable
+          onDragStart={() => setDraggedGamesCol('shared')}
+          onDragOver={(e) => {
+            if (draggedGamesCol && draggedGamesCol !== 'shared') e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            reorderGamesCol('shared');
+          }}
+          onDragEnd={() => setDraggedGamesCol(null)}
+          style={{ order: gamesColOrder.indexOf('shared') }}
+          className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto border border-[#2E2E34] bg-[#18181B]"
+        >
           <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
             <div>
               <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#F4F4F5]">
@@ -760,10 +797,21 @@ export function GamesAiView({
           </div>
         </section>
 
-        {/* RIGHT 2x2 AI WORKSPACE */}
-        <div className="grid h-full min-h-0 grid-cols-1 gap-4 overflow-y-auto lg:col-span-8 lg:grid-cols-2">
-          {/* CENTER COLUMN: DAILY CO-OP + AI ADVISOR */}
-          <div className="flex flex-col gap-4">
+        {/* CENTER COLUMN: DAILY CO-OP + AI ADVISOR */}
+        <div
+          draggable
+          onDragStart={() => setDraggedGamesCol('coop_ai')}
+          onDragOver={(e) => {
+            if (draggedGamesCol && draggedGamesCol !== 'coop_ai') e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            reorderGamesCol('coop_ai');
+          }}
+          onDragEnd={() => setDraggedGamesCol(null)}
+          style={{ order: gamesColOrder.indexOf('coop_ai') }}
+          className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto"
+        >
           {/* AI CO-OP GAME OF THE DAY */}
           <section className="border border-[#2E2E34] bg-[#18181B]">
             <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
@@ -898,7 +946,20 @@ export function GamesAiView({
         </div>
 
           {/* RIGHT COLUMN: CHALLENGE GENERATOR + SECRET MISSIONS & MINI-BETS */}
-          <div className="flex flex-col gap-4">
+          <div
+            draggable
+            onDragStart={() => setDraggedGamesCol('challenges_bets')}
+            onDragOver={(e) => {
+              if (draggedGamesCol && draggedGamesCol !== 'challenges_bets') e.preventDefault();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              reorderGamesCol('challenges_bets');
+            }}
+            onDragEnd={() => setDraggedGamesCol(null)}
+            style={{ order: gamesColOrder.indexOf('challenges_bets') }}
+            className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto"
+          >
           {/* AI CHALLENGE GENERATOR */}
           <section className="border border-[#2E2E34] bg-[#18181B]">
             <div className="flex items-center justify-between gap-2 border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
@@ -1227,7 +1288,6 @@ export function GamesAiView({
             </div>
           </section>
           </div>
-        </div>
       </div>
 
       {recipientPicker && (

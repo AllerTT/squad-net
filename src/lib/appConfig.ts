@@ -1,6 +1,11 @@
 import type { SavedAuthSession, TabId } from '../types/navigation';
 
 export type UiThemeMode = 'dark' | 'light' | 'custom';
+export type DockEdge = 'left' | 'right' | 'top' | 'bottom';
+export type SideDock = 'left' | 'right';
+
+export const DEFAULT_GAMES_COL_ORDER = ['shared', 'coop_ai', 'challenges_bets'] as const;
+export const DEFAULT_MUSIC_RIGHT_ORDER = ['listen_together', 'add_link', 'search'] as const;
 
 export interface CustomThemeColors {
   bgDeep: string;
@@ -148,6 +153,13 @@ export interface AppUserConfig {
   chatSidebarWidth: number;
   musicLibraryWidth: number;
   playerHeight: number;
+  navDock: DockEdge;
+  playerDock: DockEdge;
+  chatSidebarDock: SideDock;
+  musicSidebarDock: SideDock;
+  settingsSidebarDock: SideDock;
+  gamesColOrder: string[];
+  musicRightOrder: string[];
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -192,6 +204,13 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   chatSidebarWidth: 288,
   musicLibraryWidth: 384,
   playerHeight: 78,
+  navDock: 'left',
+  playerDock: 'bottom',
+  chatSidebarDock: 'left',
+  musicSidebarDock: 'left',
+  settingsSidebarDock: 'left',
+  gamesColOrder: [...DEFAULT_GAMES_COL_ORDER],
+  musicRightOrder: [...DEFAULT_MUSIC_RIGHT_ORDER],
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -402,6 +421,33 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       typeof input.playerHeight === 'number' && Number.isFinite(input.playerHeight)
         ? Math.min(150, Math.max(68, Math.round(input.playerHeight)))
         : DEFAULT_APP_CONFIG.playerHeight,
+    navDock:
+      input.navDock === 'right' || input.navDock === 'top' || input.navDock === 'bottom'
+        ? input.navDock
+        : 'left',
+    playerDock:
+      input.playerDock === 'top' || input.playerDock === 'left' || input.playerDock === 'right'
+        ? input.playerDock
+        : 'bottom',
+    chatSidebarDock: input.chatSidebarDock === 'right' ? 'right' : 'left',
+    musicSidebarDock: input.musicSidebarDock === 'right' ? 'right' : 'left',
+    settingsSidebarDock: input.settingsSidebarDock === 'right' ? 'right' : 'left',
+    gamesColOrder: (() => {
+      const def = [...DEFAULT_GAMES_COL_ORDER];
+      if (!Array.isArray(input.gamesColOrder)) return def;
+      const valid = new Set<string>(def);
+      const unique = Array.from(new Set(input.gamesColOrder.filter((x): x is string => typeof x === 'string' && valid.has(x))));
+      for (const k of def) if (!unique.includes(k)) unique.push(k);
+      return unique;
+    })(),
+    musicRightOrder: (() => {
+      const def = [...DEFAULT_MUSIC_RIGHT_ORDER];
+      if (!Array.isArray(input.musicRightOrder)) return def;
+      const valid = new Set<string>(def);
+      const unique = Array.from(new Set(input.musicRightOrder.filter((x): x is string => typeof x === 'string' && valid.has(x))));
+      for (const k of def) if (!unique.includes(k)) unique.push(k);
+      return unique;
+    })(),
   };
 }
 

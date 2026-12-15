@@ -40,7 +40,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
+import { getAppConfig, saveAppConfig, type SideDock } from '../../lib/appConfig';
 import { getEffectiveProfileStatus } from '../../lib/presence';
 import {
   canTriggerGaussAuto,
@@ -190,10 +190,18 @@ export function ChatsView({
   const [chatSidebarWidth, setChatSidebarWidth] = useState<number>(
     () => getAppConfig().chatSidebarWidth,
   );
+  const [chatSidebarDock, setChatSidebarDock] = useState<SideDock>(
+    () => getAppConfig().chatSidebarDock,
+  );
+  const [draggingChatSidebar, setDraggingChatSidebar] = useState(false);
   const membersPopoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const sync = () => setChatSidebarWidth(getAppConfig().chatSidebarWidth);
+    const sync = () => {
+      const cfg = getAppConfig();
+      setChatSidebarWidth(cfg.chatSidebarWidth);
+      setChatSidebarDock(cfg.chatSidebarDock);
+    };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
@@ -204,7 +212,8 @@ export function ChatsView({
     const startW = chatSidebarWidth;
     let latestW = startW;
     const onMove = (ev: MouseEvent) => {
-      latestW = Math.min(460, Math.max(220, Math.round(startW + (ev.clientX - startX))));
+      const delta = chatSidebarDock === 'right' ? startX - ev.clientX : ev.clientX - startX;
+      latestW = Math.min(460, Math.max(220, Math.round(startW + delta)));
       setChatSidebarWidth(latestW);
     };
     const onUp = () => {
@@ -1949,17 +1958,37 @@ export function ChatsView({
   }, [onlineCount, lobbyCapacity, onLobbyStatsChange]);
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[#141417]">
+    <div
+      className={`relative flex h-full w-full overflow-hidden bg-[#141417] ${
+        chatSidebarDock === 'right' ? 'flex-row-reverse' : 'flex-row'
+      }`}
+    >
       <div
         style={{ width: `${chatSidebarWidth}px` }}
-        className="relative flex h-full shrink-0 flex-col border-r border-[#2E2E34] bg-[#18181B] min-w-[220px] max-w-[460px]"
+        className={`relative flex h-full shrink-0 flex-col bg-[#18181B] min-w-[220px] max-w-[460px] ${
+          chatSidebarDock === 'right' ? 'border-l border-[#2E2E34]' : 'border-r border-[#2E2E34]'
+        }`}
       >
+        <div
+          draggable
+          title="Перетащите панель чатов влево или вправо"
+          onDragStart={(e) => {
+            e.dataTransfer.setData('text/plain', 'dock:chat-sidebar');
+            setDraggingChatSidebar(true);
+          }}
+          onDragEnd={() => setDraggingChatSidebar(false)}
+          className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
+        >
+          ⋮⋮ ЧАТЫ И ДРУЗЬЯ
+        </div>
         <div
           role="separator"
           aria-orientation="vertical"
           title="Потяните для изменения ширины списка чатов"
           onMouseDown={handleStartResizeSidebar}
-          className="absolute right-0 top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60"
+          className={`absolute top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60 ${
+            chatSidebarDock === 'right' ? 'left-0' : 'right-0'
+          }`}
         />
         <RoomList
           currentUserId={currentUser.id}
@@ -2074,6 +2103,25 @@ export function ChatsView({
         onPaste={handleComposerPaste}
         className="relative flex min-w-0 flex-1 flex-col"
       >
+        {draggingChatSidebar && (
+          <div className="pointer-events-auto absolute inset-0 z-50 flex justify-between bg-black/30 p-3 font-mono text-xs font-bold">
+            {(['left', 'right'] as const).map((side) => (
+              <div
+                key={side}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setChatSidebarDock(side);
+                  setDraggingChatSidebar(false);
+                  void saveAppConfig({ chatSidebarDock: side });
+                }}
+                className="flex w-28 items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/85 text-[#84CC16] hover:bg-[#84CC16]/20"
+              >
+                {side === 'left' ? '◀ ВЛЕВО' : 'ВПРАВО ▶'}
+              </div>
+            ))}
+          </div>
+        )}
         {isDragOver && activeRoomId && (
           <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/90">
             <div className="border border-[#84CC16] bg-[#18181B] px-5 py-3 font-mono text-sm font-bold tracking-wider text-[#84CC16]">

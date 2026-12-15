@@ -10,6 +10,7 @@ import {
   VolumeX,
   Music,
   BookmarkPlus,
+  GripVertical,
 } from 'lucide-react';
 import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import {
@@ -53,6 +54,9 @@ export function PlayerBar({
   visualizerGlowColor,
   bassPulseEnabled = false,
   bassPulseColor = '#FB923C',
+  orientation = 'horizontal',
+  onStartDockDrag,
+  onEndDockDrag,
 }: PlayerBarProps) {
   const safeDuration = duration > 0 ? duration : track?.duration_sec ?? 0;
   const effectiveVolume = isMuted ? 0 : volume;
@@ -151,11 +155,203 @@ export function PlayerBar({
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, getFrequencyData]);
 
+  if (orientation === 'vertical') {
+    return (
+      <footer
+        aria-label="Аудиоплеер"
+        className="w-[228px] shrink-0 h-full bg-[#18181B] border-x border-[#2E2E34] p-3 flex flex-col justify-between gap-3 select-none overflow-y-auto"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-[#2E2E34] pb-2">
+          <div
+            draggable
+            title="Перетащите плеер к любому краю экрана"
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', 'dock:player');
+              onStartDockDrag?.();
+            }}
+            onDragEnd={() => onEndDockDrag?.()}
+            className="flex items-center gap-1 cursor-grab active:cursor-grabbing font-mono text-[10px] font-bold text-[#71717A] hover:text-[#84CC16]"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+            <span>[ ПЛЕЕР ]</span>
+          </div>
+          <span
+            className={`font-mono text-[9px] px-1.5 py-0.5 rounded border ${
+              isPlaying
+                ? 'bg-[#84CC16]/15 text-[#84CC16] border-[#84CC16]/40'
+                : 'bg-[#242429] text-[#71717A] border-[#2E2E34]'
+            }`}
+          >
+            {isPlaying ? 'PLAY' : 'ПАУЗА'}
+          </span>
+        </div>
+
+        <div className="flex flex-col items-center gap-2 text-center">
+          <div
+            style={
+              bassPulseEnabled && isPlaying
+                ? {
+                    transform: `scale(${1 + bassLevel * 0.08})`,
+                    boxShadow: `0 0 ${Math.round(6 + bassLevel * 16)}px ${bassPulseColor}a6`,
+                    borderColor: bassPulseColor,
+                  }
+                : undefined
+            }
+            className="w-20 h-20 rounded bg-[#242429] border border-[#2E2E34] overflow-hidden flex items-center justify-center transition-transform duration-75"
+          >
+            {track?.cover_url ? (
+              <img src={track.cover_url} alt={track.title} className="w-full h-full object-cover" />
+            ) : (
+              <Music className="w-7 h-7 text-[#84CC16]" />
+            )}
+          </div>
+          <div className="w-full min-w-0">
+            <div className="font-mono text-xs font-semibold text-[#F4F4F5] truncate">
+              {track ? track.title : 'НЕТ ТРЕКА'}
+            </div>
+            <div className="font-mono text-[11px] text-[#A1A1AA] truncate">
+              {track ? track.artist : 'Выберите трек'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-center gap-1.5">
+          <button
+            type="button"
+            onClick={onPrev}
+            aria-label="Предыдущий трек"
+            className="w-8 h-8 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] text-[#A1A1AA] hover:text-[#F4F4F5] flex items-center justify-center"
+          >
+            <SkipBack className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            disabled={!track}
+            aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+            className="w-10 h-10 rounded bg-[#84CC16] hover:brightness-110 disabled:opacity-40 text-[#141417] flex items-center justify-center"
+          >
+            {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onNext}
+            aria-label="Следующий трек"
+            className="w-8 h-8 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] text-[#A1A1AA] hover:text-[#F4F4F5] flex items-center justify-center"
+          >
+            <SkipForward className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="h-7 flex items-end gap-[2px]">
+            {bars.map((height, idx) => {
+              const app = isPlaying
+                ? getVisualizerBarAppearance(
+                    visualizerPresetId as VisualizerPresetId,
+                    idx,
+                    BAR_COUNT,
+                    visualizerGlow,
+                    rgbPhase,
+                    visualizerGlowColor,
+                  )
+                : null;
+              return (
+                <div key={idx} className="relative flex-1 h-full flex items-end">
+                  <span
+                    style={{
+                      height: `${height}%`,
+                      background: isPlaying ? app?.background : '#2E2E34',
+                      boxShadow: isPlaying ? app?.boxShadow : undefined,
+                    }}
+                    className="w-full rounded-[1px] transition-[height] duration-75"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <input
+            type="range"
+            aria-label="Перемотка"
+            min={0}
+            max={safeDuration || 100}
+            value={Math.min(currentTime, safeDuration || 100)}
+            disabled={!track}
+            onChange={(e) => onSeek(Number(e.target.value))}
+            className="w-full h-1.5 accent-[#FB923C] bg-[#2E2E34] rounded-lg cursor-pointer"
+          />
+          <div className="flex justify-between font-mono text-[10px] text-[#71717A]">
+            <span>{formatTime(currentTime)}</span>
+            <span>{formatTime(safeDuration)}</span>
+          </div>
+        </div>
+
+        <div className="space-y-2 border-t border-[#2E2E34] pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onToggleRepeat}
+              aria-label="Повтор"
+              className={`flex-1 h-7 rounded border flex items-center justify-center ${
+                repeat ? 'bg-[#84CC16]/15 border-[#84CC16] text-[#84CC16]' : 'bg-[#1E1E22] border-[#2E2E34] text-[#A1A1AA]'
+              }`}
+            >
+              <Repeat className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleShuffle}
+              aria-label="Случайно"
+              className={`flex-1 h-7 rounded border flex items-center justify-center ${
+                shuffle ? 'bg-[#84CC16]/15 border-[#84CC16] text-[#84CC16]' : 'bg-[#1E1E22] border-[#2E2E34] text-[#A1A1AA]'
+              }`}
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={isMuted ? 'Включить звук' : 'Выключить звук'}
+              className="text-[#A1A1AA] hover:text-[#F4F4F5]"
+            >
+              {isMuted || effectiveVolume === 0 ? (
+                <VolumeX className="w-3.5 h-3.5 text-[#FB923C]" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-[#84CC16]" />
+              )}
+            </button>
+            <input
+              type="range"
+              aria-label="Громкость"
+              min={0}
+              max={1}
+              step={0.01}
+              value={effectiveVolume}
+              onChange={(e) => onVolumeChange(Number(e.target.value))}
+              className="flex-1 h-1.5 accent-[#84CC16] bg-[#2E2E34] rounded-lg cursor-pointer"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={onSaveTrack}
+            disabled={!track}
+            className="w-full h-8 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] hover:text-[#84CC16] disabled:opacity-40 font-mono text-[10px] font-medium text-[#F4F4F5] flex items-center justify-center gap-1.5"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5" />
+            <span>[ СОХРАНИТЬ К СЕБЕ ]</span>
+          </button>
+        </div>
+      </footer>
+    );
+  }
+
   return (
     <footer
       aria-label="Аудиоплеер"
       style={{ minHeight: `${playerHeight}px` }}
-      className="relative shrink-0 bg-[#18181B] border-t border-[#2E2E34] px-3 lg:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-4 select-none"
+      className="relative shrink-0 bg-[#18181B] border-y border-[#2E2E34] px-3 lg:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-4 select-none"
     >
       <div
         role="separator"
@@ -166,6 +362,18 @@ export function PlayerBar({
       />
       {/* Track Info */}
       <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 w-48 lg:w-auto lg:min-w-[200px] lg:max-w-[260px]">
+        <div
+          draggable
+          title="Перетащите плеер к любому краю экрана (верх, низ, лево, право)"
+          onDragStart={(e) => {
+            e.dataTransfer.setData('text/plain', 'dock:player');
+            onStartDockDrag?.();
+          }}
+          onDragEnd={() => onEndDockDrag?.()}
+          className="cursor-grab active:cursor-grabbing text-[#52525B] hover:text-[#84CC16] shrink-0"
+        >
+          <GripVertical className="h-4 w-4" />
+        </div>
         <div
           style={
             bassPulseEnabled && isPlaying

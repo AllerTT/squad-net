@@ -15,6 +15,8 @@ import { getEntranceBannerEnabled, setEntranceBannerEnabled } from '../../servic
 import {
   DEFAULT_APP_CONFIG,
   DEFAULT_CUSTOM_THEME_COLORS,
+  DEFAULT_GAMES_COL_ORDER,
+  DEFAULT_MUSIC_RIGHT_ORDER,
   DEFAULT_NAV_ORDER,
   FONT_CATALOG,
   applyFont,
@@ -322,9 +324,26 @@ export function SettingsView({
 
   return (
     <div className="h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6">
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr]">
-        {/* Left category sidebar */}
-        <aside className="flex min-w-0 flex-col self-start border border-[#2E2E34] bg-[#18181B] p-3">
+      <div
+        className={`mx-auto grid max-w-6xl grid-cols-1 gap-4 ${
+          soundConfig.settingsSidebarDock === 'right'
+            ? 'md:grid-cols-[1fr_220px] lg:grid-cols-[1fr_260px]'
+            : 'md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr]'
+        }`}
+      >
+        {/* Left/Right category sidebar */}
+        <aside
+          draggable
+          title="Перетащите или кликните по краю для переноса меню настроек влево/вправо"
+          onDragEnd={(e) => {
+            const mid = window.innerWidth / 2;
+            const nextDock = e.clientX > mid ? 'right' : 'left';
+            updateAppCfg({ settingsSidebarDock: nextDock });
+          }}
+          className={`flex min-w-0 flex-col self-start border border-[#2E2E34] bg-[#18181B] p-3 ${
+            soundConfig.settingsSidebarDock === 'right' ? 'md:order-2' : 'md:order-1'
+          }`}
+        >
           <div>
             <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] px-2 pb-2">
               <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
@@ -402,7 +421,11 @@ export function SettingsView({
         </aside>
 
         {/* Right settings grid */}
-        <section className="flex flex-col gap-4">
+        <section
+          className={`flex flex-col gap-4 ${
+            soundConfig.settingsSidebarDock === 'right' ? 'md:order-1' : 'md:order-2'
+          }`}
+        >
           {statusMessage && (
             <div className="border border-[#84CC16]/50 bg-[#84CC16]/10 px-4 py-2 font-mono text-xs text-[#84CC16]">
               {statusMessage}
@@ -818,11 +841,18 @@ export function SettingsView({
                     onClick={() => {
                       updateAppCfg({
                         navOrder: [...DEFAULT_NAV_ORDER],
+                        navDock: DEFAULT_APP_CONFIG.navDock,
+                        playerDock: DEFAULT_APP_CONFIG.playerDock,
+                        chatSidebarDock: DEFAULT_APP_CONFIG.chatSidebarDock,
+                        musicSidebarDock: DEFAULT_APP_CONFIG.musicSidebarDock,
+                        settingsSidebarDock: DEFAULT_APP_CONFIG.settingsSidebarDock,
+                        gamesColOrder: [...DEFAULT_GAMES_COL_ORDER],
+                        musicRightOrder: [...DEFAULT_MUSIC_RIGHT_ORDER],
                         chatSidebarWidth: DEFAULT_APP_CONFIG.chatSidebarWidth,
                         musicLibraryWidth: DEFAULT_APP_CONFIG.musicLibraryWidth,
                         playerHeight: DEFAULT_APP_CONFIG.playerHeight,
                       });
-                      setStatusMessage('Размеры панелей и порядок кнопок сброшены');
+                      setStatusMessage('Вся раскладка, доки и размеры панелей сброшены');
                     }}
                     className="shrink-0 border border-[#FB923C]/60 bg-[#FB923C]/10 px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
                   >

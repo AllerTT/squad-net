@@ -95,9 +95,7 @@ export function Titlebar({
   return (
     <header
       className={`h-10 shrink-0 border-b border-[#2E2E34] px-2.5 lg:px-3 flex items-center justify-between gap-2 select-none app-drag-region min-w-0 ${
-        titlebarGradient
-          ? 'bg-gradient-to-r from-[#141417] via-[#1C2418] to-[#241C16]'
-          : 'bg-[#141417]'
+        titlebarGradient ? 'squad-titlebar-animated-gradient' : 'bg-[#141417]'
       }`}
     >
       <div className="flex items-center gap-2 lg:gap-3 min-w-0">
