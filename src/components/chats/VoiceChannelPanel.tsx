@@ -23,7 +23,6 @@ import {
   type ScreenResolutionKey,
 } from '../../lib/voiceConfig';
 import { openScreenPopoutWindow } from '../../lib/screenPopout';
-import { supabase } from '../../lib/supabase';
 import type {
   UseVoiceChannelResult,
   VoiceInvitePayload,
@@ -250,6 +249,7 @@ export interface VoiceChannelPanelProps {
   roomMembers: RoomMember[];
   streamerMode?: boolean;
   voice: UseVoiceChannelResult;
+  previewParticipants?: VoiceParticipant[];
   onSendVoiceInvitePing?: (member: RoomMember) => Promise<void> | void;
 }
 
@@ -264,6 +264,7 @@ export function VoiceChannelPanel({
   roomMembers,
   streamerMode = false,
   voice,
+  previewParticipants = [],
   onSendVoiceInvitePing,
 }: VoiceChannelPanelProps) {
   const [isScreenSetupOpen, setIsScreenSetupOpen] = useState(false);
@@ -274,47 +275,9 @@ export function VoiceChannelPanel({
   const [loadingSources, setLoadingSources] = useState(false);
   const [invitedUserIds, setInvitedUserIds] = useState<Record<string, boolean>>({});
   const [shareAudio, setShareAudio] = useState(true);
-  const [previewParticipants, setPreviewParticipants] = useState<VoiceParticipant[]>([]);
-  const previewChannelRef = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null);
 
   const isConnectedToThisRoom = voice.isConnected && voice.activeVoiceRoomId === roomId;
   const displayedParticipants = isConnectedToThisRoom ? voice.participants : previewParticipants;
-
-  useEffect(() => {
-    if (!isOpen || isConnectedToThisRoom || !supabase || !roomId) {
-      if (previewChannelRef.current && supabase) {
-        void supabase.removeChannel(previewChannelRef.current);
-        previewChannelRef.current = null;
-      }
-      setPreviewParticipants([]);
-      return;
-    }
-
-    const ch = supabase.channel(`voice-room:${roomId}`, {
-      config: { presence: { key: `preview-${currentUserId}` } },
-    });
-    previewChannelRef.current = ch;
-    ch.on('presence', { event: 'sync' }, () => {
-      const state = ch.presenceState<VoiceParticipant>();
-      const byUser = new Map<string, VoiceParticipant>();
-      for (const entries of Object.values(state)) {
-        for (const entry of entries) {
-          if (entry && entry.userId) {
-            byUser.set(entry.userId, entry);
-          }
-        }
-      }
-      setPreviewParticipants(Array.from(byUser.values()));
-    });
-    ch.subscribe();
-
-    return () => {
-      if (previewChannelRef.current === ch && supabase) {
-        void supabase.removeChannel(ch);
-        previewChannelRef.current = null;
-      }
-    };
-  }, [isOpen, isConnectedToThisRoom, roomId, currentUserId]);
 
   const participantIds = useMemo(
     () => new Set(voice.participants.map((p) => p.userId)),

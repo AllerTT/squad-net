@@ -375,6 +375,13 @@ export function ChatsView({
       return;
     }
     const client = supabase;
+    if (
+      client
+        .getChannels()
+        .some((c) => c.topic === `realtime:voice-room:${activeRoomId}`)
+    ) {
+      return;
+    }
     const ch = client.channel(`voice-room:${activeRoomId}`, {
       config: { presence: { key: `room-bar-${currentUser.id}` } },
     });
@@ -2930,6 +2937,9 @@ export function ChatsView({
             roomMembers={panelRoom.members}
             streamerMode={streamerMode}
             voice={voice}
+            previewParticipants={
+              panelRoom.id === activeRoomId ? activeRoomVoiceParticipants : []
+            }
             onSendVoiceInvitePing={async (member) => {
               const handle = member.profile?.handle ? `@${member.profile.handle}` : 'оператор';
               await chatService.sendMessage({

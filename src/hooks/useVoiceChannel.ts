@@ -603,6 +603,14 @@ export function useVoiceChannel({
       localAudioStreamRef.current = audioStream;
       startSpeakingDetector(audioStream);
 
+      // Remove any existing read-only preview channel with the same topic before subscribing
+      const existingChannels = supabase
+        .getChannels()
+        .filter((c) => c.topic === `realtime:voice-room:${roomId}`);
+      if (existingChannels.length > 0) {
+        await Promise.all(existingChannels.map((c) => supabase!.removeChannel(c)));
+      }
+
       const channel = supabase.channel(`voice-room:${roomId}`, {
         config: {
           presence: { key: userId },
