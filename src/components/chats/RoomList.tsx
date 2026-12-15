@@ -90,7 +90,7 @@ export function RoomList({
   }, [friends, friendSearch]);
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-[#2E2E34] bg-[#18181B]">
+    <aside className="flex h-full w-56 md:w-72 lg:w-[340px] shrink-0 flex-col border-r border-[#2E2E34] bg-[#18181B] min-w-0">
       {/* ЛИЧНЫЕ ЧАТЫ */}
       <div className="flex flex-col border-b border-[#2E2E34] p-3">
         <div className="mb-2 flex items-center justify-between">

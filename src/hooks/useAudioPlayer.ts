@@ -41,14 +41,23 @@ function readStoredMuted(): boolean {
   }
 }
 
+export function shouldApplyListenerSync(
+  listenTogetherMode: ListenTogetherMode,
+  listenerPaused: boolean,
+): boolean {
+  return listenTogetherMode === 'listener' && !listenerPaused;
+}
+
 export interface UseAudioPlayerResult {
   playerProps: PlayerBarProps;
   currentTrack: PlayerTrack | null;
   listenTogetherMode: ListenTogetherMode;
   listenTogetherHostId: string | null;
+  listenerPaused: boolean;
   startListenTogether: () => void;
   joinListenTogether: (hostUserId: string) => void;
   stopListenTogether: () => void;
+  resyncListener: () => void;
   playTrack: (track: PlayerTrack, queue?: PlayerTrack[]) => void;
   audioError: string | null;
   clearAudioError: () => void;
@@ -71,9 +80,12 @@ export function useAudioPlayer(
 
   const [listenTogetherMode, setListenTogetherMode] = useState<ListenTogetherMode>('off');
   const [listenTogetherHostId, setListenTogetherHostId] = useState<string | null>(null);
+  const [listenerPaused, setListenerPaused] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const listenerPausedRef = useRef(false);
+  const latestHostSyncRef = useRef<DjSyncPayload | null>(null);
   const stateRef = useRef({
     currentTrack,
     isPlaying,
@@ -283,6 +295,42 @@ export function useAudioPlayer(
     }
   }, [volume, isMuted]);
 
+  const applyHostSyncPayload = useCallback(
+    (data: DjSyncPayload) => {
+      if (!data.track) return;
+
+      const elapsed =
+        data.isPlaying && Number.isFinite(data.updatedAt)
+          ? Math.max(0, (Date.now() - data.updatedAt) / 1000)
+          : 0;
+      const rawTargetPos = data.positionSec + elapsed;
+      const maxDur = data.track.duration_sec || stateRef.current.duration || 0;
+      const targetPos = maxDur > 0 ? clampSeekTime(rawTargetPos, maxDur) : rawTargetPos;
+
+      const curr = stateRef.current.currentTrack;
+      if (!curr || curr.source_url !== data.track.source_url) {
+        loadAndPlayAudio(data.track, data.isPlaying, targetPos);
+        return;
+      }
+
+      const audio = audioRef.current;
+      if (audio) {
+        const drift = Math.abs((audio.currentTime || 0) - targetPos);
+        if (drift > 2) {
+          audio.currentTime = targetPos;
+          setCurrentTime(targetPos);
+        }
+        if (data.isPlaying && audio.paused) {
+          void audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        } else if (!data.isPlaying && !audio.paused) {
+          audio.pause();
+          setIsPlaying(false);
+        }
+      }
+    },
+    [loadAndPlayAudio],
+  );
+
   // Manage Listen Together Realtime channel
   useEffect(() => {
     if (channelRef.current && supabase) {
@@ -307,26 +355,12 @@ export function useAudioPlayer(
         }
         if (!data.track) return;
 
-        const curr = stateRef.current.currentTrack;
-        if (!curr || curr.source_url !== data.track.source_url) {
-          loadAndPlayAudio(data.track, data.isPlaying, data.positionSec);
+        latestHostSyncRef.current = data;
+        if (!shouldApplyListenerSync(stateRef.current.listenTogetherMode, listenerPausedRef.current)) {
           return;
         }
 
-        const audio = audioRef.current;
-        if (audio) {
-          const drift = Math.abs((audio.currentTime || 0) - data.positionSec);
-          if (drift > 2) {
-            audio.currentTime = data.positionSec;
-            setCurrentTime(data.positionSec);
-          }
-          if (data.isPlaying && audio.paused) {
-            void audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-          } else if (!data.isPlaying && !audio.paused) {
-            audio.pause();
-            setIsPlaying(false);
-          }
-        }
+        applyHostSyncPayload(data);
       });
     }
 
@@ -349,7 +383,7 @@ export function useAudioPlayer(
       }
       channelRef.current = null;
     };
-  }, [listenTogetherMode, listenTogetherHostId, activeRoomId, broadcastSync, loadAndPlayAudio]);
+  }, [listenTogetherMode, listenTogetherHostId, activeRoomId, broadcastSync, applyHostSyncPayload]);
 
   const startListenTogether = useCallback(() => {
     if (!userId) {
@@ -361,6 +395,9 @@ export function useAudioPlayer(
       return;
     }
     setAudioError(null);
+    listenerPausedRef.current = false;
+    setListenerPaused(false);
+    latestHostSyncRef.current = null;
     setListenTogetherHostId(userId);
     setListenTogetherMode('host');
   }, [userId, activeRoomId]);
@@ -372,6 +409,9 @@ export function useAudioPlayer(
         return;
       }
       setAudioError(null);
+      listenerPausedRef.current = false;
+      setListenerPaused(false);
+      latestHostSyncRef.current = null;
       const trimmed = hostInput.trim();
       if (!trimmed) {
         setListenTogetherHostId(null);
@@ -408,13 +448,58 @@ export function useAudioPlayer(
   );
 
   const stopListenTogether = useCallback(() => {
+    listenerPausedRef.current = false;
+    setListenerPaused(false);
+    latestHostSyncRef.current = null;
     setListenTogetherMode('off');
     setListenTogetherHostId(null);
   }, []);
 
+  const resyncListener = useCallback(() => {
+    listenerPausedRef.current = false;
+    setListenerPaused(false);
+    if (latestHostSyncRef.current) {
+      applyHostSyncPayload(latestHostSyncRef.current);
+      return;
+    }
+    const audio = audioRef.current;
+    const track = stateRef.current.currentTrack;
+    if (audio && track) {
+      if (!audio.src && track.source_url) {
+        audio.src = buildPlaybackUrl(track.source_url);
+      }
+      void audio
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => {
+          setIsPlaying(false);
+          setAudioError('Не удалось воспроизвести трек');
+        });
+    }
+  }, [applyHostSyncPayload]);
+
   const onTogglePlay = useCallback(() => {
     const audio = audioRef.current;
     if (!currentTrack) return;
+
+    if (stateRef.current.listenTogetherMode === 'listener') {
+      if (isPlaying) {
+        if (audio) {
+          audio.pause();
+        }
+        setIsPlaying(false);
+        listenerPausedRef.current = true;
+        setListenerPaused(true);
+        return;
+      }
+
+      listenerPausedRef.current = false;
+      setListenerPaused(false);
+      if (latestHostSyncRef.current) {
+        applyHostSyncPayload(latestHostSyncRef.current);
+        return;
+      }
+    }
 
     if (!audio) {
       const next = !isPlaying;
@@ -442,7 +527,7 @@ export function useAudioPlayer(
           setAudioError('Не удалось воспроизвести трек');
         });
     }
-  }, [currentTrack, isPlaying, broadcastSync]);
+  }, [currentTrack, isPlaying, broadcastSync, applyHostSyncPayload]);
 
   const onSeek = useCallback(
     (sec: number) => {
@@ -538,9 +623,11 @@ export function useAudioPlayer(
     currentTrack,
     listenTogetherMode,
     listenTogetherHostId,
+    listenerPaused,
     startListenTogether,
     joinListenTogether,
     stopListenTogether,
+    resyncListener,
     playTrack,
     audioError,
     clearAudioError,

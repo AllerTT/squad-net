@@ -63,6 +63,14 @@ export interface AppUserConfig {
   disabledEffectIds: string[];
   streamerMode: boolean;
   enableEntranceBanner: boolean;
+  voiceInputDeviceId: string;
+  voiceOutputDeviceId: string;
+  overlayEnabled: boolean;
+  overlayOpacity: number;
+  overlayStyle: 'compact' | 'messenger';
+  overlayShowAvatars: boolean;
+  overlayShowEffects: boolean;
+  autoDetectGame: boolean;
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -86,6 +94,14 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   disabledEffectIds: [],
   streamerMode: false,
   enableEntranceBanner: true,
+  voiceInputDeviceId: '',
+  voiceOutputDeviceId: '',
+  overlayEnabled: true,
+  overlayOpacity: 0.88,
+  overlayStyle: 'messenger',
+  overlayShowAvatars: true,
+  overlayShowEffects: true,
+  autoDetectGame: true,
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -194,6 +210,38 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       typeof input.enableEntranceBanner === 'boolean'
         ? input.enableEntranceBanner
         : DEFAULT_APP_CONFIG.enableEntranceBanner,
+    voiceInputDeviceId:
+      typeof input.voiceInputDeviceId === 'string'
+        ? input.voiceInputDeviceId
+        : DEFAULT_APP_CONFIG.voiceInputDeviceId,
+    voiceOutputDeviceId:
+      typeof input.voiceOutputDeviceId === 'string'
+        ? input.voiceOutputDeviceId
+        : DEFAULT_APP_CONFIG.voiceOutputDeviceId,
+    overlayEnabled:
+      typeof input.overlayEnabled === 'boolean'
+        ? input.overlayEnabled
+        : DEFAULT_APP_CONFIG.overlayEnabled,
+    overlayOpacity: Math.min(
+      1,
+      Math.max(0.15, clampVol(input.overlayOpacity, DEFAULT_APP_CONFIG.overlayOpacity)),
+    ),
+    overlayStyle:
+      input.overlayStyle === 'compact' || input.overlayStyle === 'messenger'
+        ? input.overlayStyle
+        : DEFAULT_APP_CONFIG.overlayStyle,
+    overlayShowAvatars:
+      typeof input.overlayShowAvatars === 'boolean'
+        ? input.overlayShowAvatars
+        : DEFAULT_APP_CONFIG.overlayShowAvatars,
+    overlayShowEffects:
+      typeof input.overlayShowEffects === 'boolean'
+        ? input.overlayShowEffects
+        : DEFAULT_APP_CONFIG.overlayShowEffects,
+    autoDetectGame:
+      typeof input.autoDetectGame === 'boolean'
+        ? input.autoDetectGame
+        : DEFAULT_APP_CONFIG.autoDetectGame,
   };
 }
 

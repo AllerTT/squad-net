@@ -95,4 +95,23 @@ describe('AppShell', () => {
     fireEvent.click(saveBtn);
     expect(onSaveTrack).toHaveBeenCalledTimes(1);
   });
+
+  it('does not render app version string in Titlebar', () => {
+    render(
+      <AppShell
+        activeTab="chats"
+        onTabChange={vi.fn()}
+        unreadCount={0}
+        userHandle="@REAKTOR"
+        userStatus="В СЕТИ"
+        player={mockPlayer}
+      >
+        <div>Контент</div>
+      </AppShell>
+    );
+
+    expect(screen.getByText('SQUAD_NET')).toBeInTheDocument();
+    expect(screen.getByText('[ЗАЩИЩЁННЫЙ_УЗЕЛ]')).toBeInTheDocument();
+    expect(screen.queryByText(/v\d+\.\d+\.\d+/i)).not.toBeInTheDocument();
+  });
 });

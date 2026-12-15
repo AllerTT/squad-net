@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { UpdaterBannerState, UpdaterStatusEvent } from '../lib/updaterState';
-import type { UserStatus } from './domain';
+import type { Friendship, UserStatus } from './domain';
 
 export type TabId = 'chats' | 'games' | 'music' | 'profile' | 'settings';
 
@@ -41,11 +41,21 @@ export type AppShellProps = {
   userStatus: string;
   userStatusId?: UserStatus;
   onStatusChange?: (status: UserStatus) => void;
+  userPlayingGame?: string | null;
+  onPlayingGameChange?: (gameName: string | null) => void;
+  isVoiceConnected?: boolean;
+  isVoiceMuted?: boolean;
+  isVoiceDeafened?: boolean;
+  onToggleVoiceMute?: () => void;
+  onToggleVoiceDeafen?: () => void;
   userAvatarUrl?: string | null;
   onlineCount?: number;
   lobbyCapacity?: number;
   streamerMode?: boolean;
   onToggleStreamerMode?: () => void;
+  pendingFriendRequests?: Friendship[];
+  onRespondFriendRequest?: (friendshipId: string, accept: boolean) => Promise<void> | void;
+  onOpenAddFriend?: () => void;
   updaterState?: UpdaterBannerState;
   onUpdaterClick?: () => void;
   player: PlayerBarProps | null;
@@ -78,6 +88,37 @@ export interface PickAudioFileResult {
   fileUrl?: string;
 }
 
+export interface ScreenSourceItem {
+  id: string;
+  name: string;
+  thumbnailDataUrl: string;
+  kind: 'screen' | 'window';
+}
+
+export interface OverlayMemberItem {
+  userId: string;
+  handle: string;
+  avatarUrl?: string | null;
+  isSpeaking: boolean;
+  isMuted: boolean;
+  isDeafened: boolean;
+  isScreenSharing: boolean;
+}
+
+export interface OverlayConfigPayload {
+  enabled: boolean;
+  opacity: number;
+  style: 'compact' | 'messenger';
+  showAvatars: boolean;
+  showEffects: boolean;
+}
+
+export interface OverlayUpdatePayload {
+  roomName: string;
+  members: OverlayMemberItem[];
+  config: OverlayConfigPayload;
+}
+
 export interface UpdaterCheckResult {
   available: boolean;
   version?: string;
@@ -101,6 +142,10 @@ declare global {
       clearSavedSession?: () => Promise<{ ok: boolean }>;
       openExternal?: (url: string) => Promise<{ ok: boolean }>;
       pickAudioFile?: () => Promise<PickAudioFileResult>;
+      getScreenSources?: () => Promise<ScreenSourceItem[]>;
+      updateOverlay?: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
+      hideOverlay?: () => Promise<{ ok: boolean }>;
+      detectRunningGame?: () => Promise<{ gameName: string | null }>;
       updater?: {
         check: () => Promise<UpdaterCheckResult>;
         download: () => Promise<{ ok: boolean; error?: string }>;

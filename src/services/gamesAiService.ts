@@ -291,7 +291,7 @@ export const gamesAiService = {
   },
 
   async generateAiEventAndMissions(
-    roomId: string,
+    roomId: string | null = null,
   ): Promise<GeneratedEventResult> {
     const client = requireSupabase();
     const {
@@ -310,6 +310,7 @@ export const gamesAiService = {
       event: {
         title: string;
         description: string;
+        effect?: 'fire' | 'neon' | 'glitch' | 'rainbow';
         missions: Array<{
           code: string;
           title: string;
@@ -317,14 +318,14 @@ export const gamesAiService = {
           reward_pts: number;
         }>;
       };
-    }>('/ai/event', { roomId, sharedGames: titles });
+    }>('/ai/event', { roomId: roomId ?? '', sharedGames: titles });
 
     const today = new Date().toISOString().slice(0, 10);
     const missionRows = (res.event.missions ?? []).slice(0, 3).map((m, idx) => ({
       user_id: user.id,
       room_id: roomId || null,
       code: `${(m.code || 'mission').toLowerCase().replace(/[^a-z0-9_]/g, '_')}_${Date.now()}_${idx}`,
-      title: m.title,
+      title: m.title?.trim() || 'Секретная миссия',
       description: m.description ?? null,
       reward_pts: Math.max(10, Math.min(200, Number(m.reward_pts) || 50)),
       progress: 0,
@@ -340,7 +341,9 @@ export const gamesAiService = {
         .select('*');
 
       if (error) {
-        throw new Error(mapSupabaseErrorToRussian(error));
+        throw new Error(
+          `Не удалось сохранить миссии события: ${mapSupabaseErrorToRussian(error)}`,
+        );
       }
       insertedMissions = (data ?? []) as Mission[];
     }
@@ -349,11 +352,17 @@ export const gamesAiService = {
       await chatService.sendMessage({
         roomId,
         senderId: user.id,
-        content: `[ИИ-СОБЫТИЕ] ${res.event.title}: ${res.event.description}`,
+        content: `[СОБЫТИЕ ГАУССА] ${res.event.title}: ${res.event.description}`,
         messageType: 'system',
         metadata: {
           kind: 'ai_event',
           title: res.event.title,
+          description: res.event.description,
+          effect: res.event.effect ?? 'neon',
+          missions: insertedMissions.map((m) => ({
+            title: m.title,
+            reward_pts: m.reward_pts,
+          })),
         },
       });
     }

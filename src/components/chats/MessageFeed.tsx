@@ -7,14 +7,17 @@ import {
   Mic,
   Pause,
   Pencil,
+  PhoneCall,
   Play,
   SmilePlus,
+  Sparkles,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
 import type { ChatAttackId } from '../../lib/chatAttacks';
-import { isMediaExpired } from '../../lib/imageCompression';
+import { formatExpiryCountdown, isMediaExpired } from '../../lib/imageCompression';
+import { renderAiRichText } from '../../lib/aiMarkup';
 import { openExternalUrl, splitTextWithLinksAndMentions } from '../../lib/linkify';
 import { doesMessageMentionUser } from '../../lib/mentions';
 import {
@@ -34,6 +37,7 @@ import type {
   UserPurchase,
 } from '../../types/domain';
 import { BombMessageCard } from './BombMessageCard';
+import { GaussBadge } from '../common/GaussBadge';
 import { GameInviteCard } from './GameInviteCard';
 import { MediaLightboxModal } from './MediaLightboxModal';
 import { ScratchMessageCard } from './ScratchMessageCard';
@@ -60,6 +64,7 @@ export interface MessageFeedProps {
   onPinQuote?: (message: MessageWithMeta) => Promise<void>;
   onSaveToMemes?: (message: MessageWithMeta) => Promise<void>;
   onOpenUserProfile?: (profile: Profile) => void;
+  onJoinVoiceInvite?: (roomId: string) => void;
 }
 
 const QUICK_EMOJIS = ['🔥', '💀', '⚡', '🎯', '😂', '👍'];
@@ -74,6 +79,12 @@ function isGameInviteMetadata(
   meta: Record<string, unknown>,
 ): meta is Record<string, unknown> & GameInviteMetadata {
   return meta?.kind === 'game_invite' && typeof meta?.game_title === 'string';
+}
+
+function isVoiceInviteMetadata(
+  meta: Record<string, unknown>,
+): meta is Record<string, unknown> & { kind: 'voice_invite'; room_id: string; room_name?: string } {
+  return meta?.kind === 'voice_invite' && typeof meta?.room_id === 'string';
 }
 
 function formatAudioTime(sec: number): string {
@@ -217,6 +228,7 @@ export function MessageFeed({
   onPinQuote,
   onSaveToMemes,
   onOpenUserProfile,
+  onJoinVoiceInvite,
 }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -229,6 +241,14 @@ export function MessageFeed({
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
   const [lightboxMessage, setLightboxMessage] = useState<MessageWithMeta | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const savedUrlSet = useMemo(() => new Set(savedMemeUrls), [savedMemeUrls]);
 
@@ -337,6 +357,10 @@ export function MessageFeed({
           const isBlurred = !disableVisualAttacks && activeAttack === 'blur_last' && isLast;
           const isAttackBanner =
             msg.message_type === 'system' && msg.metadata?.kind === 'chat_attack';
+          const isAiEventBanner =
+            msg.message_type === 'system' && msg.metadata?.kind === 'ai_event';
+          const isGaussPollBanner =
+            msg.message_type === 'system' && msg.metadata?.kind === 'gauss_poll';
 
           if (isAttackBanner) {
             return (
@@ -349,7 +373,148 @@ export function MessageFeed({
             );
           }
 
-          if (msg.message_type === 'system' && !isGameInviteMetadata(msg.metadata)) {
+          if (isAiEventBanner) {
+            const eventTitle =
+              typeof msg.metadata?.title === 'string' && msg.metadata.title.trim()
+                ? msg.metadata.title
+                : (msg.content ?? '');
+            const eventDescription =
+              typeof msg.metadata?.description === 'string' &&
+              msg.metadata.description.trim()
+                ? msg.metadata.description
+                : '';
+            const eventEffect =
+              typeof msg.metadata?.effect === 'string'
+                ? msg.metadata.effect
+                : 'neon';
+            const eventMissions = Array.isArray(msg.metadata?.missions)
+              ? (msg.metadata.missions as Array<{
+                  title?: string;
+                  reward_pts?: number;
+                }>)
+              : [];
+
+            const effectClass =
+              eventEffect === 'fire'
+                ? 'shop-msg-fire border-[#FB923C]'
+                : eventEffect === 'rainbow'
+                  ? 'shop-msg-rainbow border-[#A855F7]'
+                  : eventEffect === 'glitch'
+                    ? 'shop-frame-glitch border-[#38BDF8]'
+                    : 'border-[#FACC15]/70 shadow-[0_0_24px_rgba(250,204,21,0.22)]';
+
+            return (
+              <div
+                key={msg.id}
+                className={`animate-modal-enter relative overflow-hidden border-2 bg-gradient-to-br from-[#1E1E22] via-[#18181B] to-[#242429] p-4 ${effectClass}`}
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2E34] pb-2">
+                  <div className="flex items-center gap-2">
+                    <GaussBadge subtitle="СОБЫТИЕ" size="md" />
+                    <Sparkles className="h-4 w-4 animate-pulse text-[#FACC15]" />
+                  </div>
+                  <span className="font-mono text-[10px] text-[#71717A]">
+                    {formatTime(msg.created_at)}
+                  </span>
+                </div>
+
+                <div className="font-mono text-base font-black uppercase tracking-wide text-[#F4F4F5] sm:text-lg">
+                  {renderAiRichText(eventTitle, `${msg.id}-title`)}
+                </div>
+
+                {eventDescription && (
+                  <div className="mt-2 text-sm leading-relaxed text-[#E4E4E7]">
+                    {renderAiRichText(eventDescription, `${msg.id}-desc`)}
+                  </div>
+                )}
+
+                {eventMissions.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#2E2E34] pt-2.5">
+                    {eventMissions.map((m, mIdx) => (
+                      <span
+                        key={`${msg.id}-m-${mIdx}`}
+                        className="inline-flex items-center gap-1.5 border border-[#84CC16]/40 bg-[#84CC16]/10 px-2 py-1 font-mono text-[11px] text-[#E4E4E7]"
+                      >
+                        <span className="font-bold text-[#84CC16]">
+                          +{m.reward_pts ?? 50} PTS
+                        </span>
+                        <span>{m.title ?? 'Миссия'}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (isGaussPollBanner) {
+            const question =
+              typeof msg.metadata?.question === 'string' && msg.metadata.question.trim()
+                ? msg.metadata.question
+                : (msg.content ?? 'Опрос от Гаусса');
+            const options = Array.isArray(msg.metadata?.options)
+              ? (msg.metadata.options as unknown[]).filter(
+                  (o): o is string => typeof o === 'string' && o.trim().length > 0,
+                )
+              : [];
+            const pollEffect =
+              typeof msg.metadata?.effect === 'string' ? msg.metadata.effect : 'neon';
+            const effectClass =
+              pollEffect === 'fire'
+                ? 'shop-msg-fire border-[#FB923C]'
+                : pollEffect === 'rainbow'
+                  ? 'shop-msg-rainbow border-[#A855F7]'
+                  : pollEffect === 'glitch'
+                    ? 'shop-frame-glitch border-[#38BDF8]'
+                    : 'border-[#FACC15]/60 shadow-[0_0_18px_rgba(250,204,21,0.16)]';
+
+            return (
+              <div
+                key={msg.id}
+                className={`animate-modal-enter relative overflow-hidden border bg-gradient-to-br from-[#1E1E22] to-[#18181B] p-3.5 ${effectClass}`}
+              >
+                <div className="mb-2 flex items-center justify-between gap-2 border-b border-[#2E2E34] pb-1.5">
+                  <GaussBadge subtitle="ОПРОС" />
+                  <span className="font-mono text-[10px] text-[#71717A]">
+                    {formatTime(msg.created_at)}
+                  </span>
+                </div>
+                <div className="mb-2.5 text-sm leading-snug text-[#F4F4F5]">
+                  {renderAiRichText(question, `${msg.id}-poll-q`)}
+                </div>
+                <div className="space-y-1.5">
+                  {options.map((opt, optIdx) => {
+                    const key = `poll_${optIdx}`;
+                    const votes = msg.reactions.filter((r) => r.emoji === key);
+                    const votedByMe = votes.some((r) => r.user_id === currentUserId);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => void onToggleReaction(msg.id, key)}
+                        className={`flex w-full items-center justify-between border px-3 py-1.5 text-left font-mono text-xs transition-colors ${
+                          votedByMe
+                            ? 'border-[#84CC16] bg-[#84CC16]/20 font-bold text-[#84CC16]'
+                            : 'border-[#2E2E34] bg-[#242429] text-[#E4E4E7] hover:border-[#FACC15]/60'
+                        }`}
+                      >
+                        <span>{opt}</span>
+                        <span className="text-[11px] font-bold">
+                          {votes.length > 0 ? `${votes.length} ГОЛ.` : 'ГОЛОСОВАТЬ'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          if (
+            msg.message_type === 'system' &&
+            !isGameInviteMetadata(msg.metadata) &&
+            !isVoiceInviteMetadata(msg.metadata)
+          ) {
             return (
               <div
                 key={msg.id}
@@ -404,11 +569,15 @@ export function MessageFeed({
             (typeof msg.metadata?.expires_at === 'string'
               ? msg.metadata.expires_at
               : null);
-          const mediaExpired = isMediaExpired(expiresAt, undefined, msg.metadata);
+          const mediaExpired = isMediaExpired(expiresAt, nowMs, msg.metadata);
           const isAudio = isAudioAttachment(msg);
           const isSavedToMemes = Boolean(
             msg.attachment_url && savedUrlSet.has(msg.attachment_url),
           );
+          const expiryCountdown =
+            !isSavedToMemes && !mediaExpired && msg.metadata?.saved_to_memes !== true
+              ? formatExpiryCountdown(expiresAt, nowMs)
+              : null;
           const canSaveToMemes = Boolean(
             onSaveToMemes &&
               msg.attachment_url &&
@@ -502,6 +671,14 @@ export function MessageFeed({
                   )}
                   {msg.edited_at && (
                     <span className="font-mono text-[10px] text-[#71717A]">(ред.)</span>
+                  )}
+                  {expiryCountdown && (
+                    <span
+                      title="Время до автоудаления медиа (24ч)"
+                      className="border border-[#FB923C]/40 bg-[#FB923C]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#FB923C]"
+                    >
+                      [ ⏳ {expiryCountdown} ]
+                    </span>
                   )}
                 </div>
 
@@ -686,6 +863,24 @@ export function MessageFeed({
                     currentUserId={currentUserId}
                     onRespond={(choice) => void onRespondGameInvite(msg.id, choice)}
                   />
+                )}
+
+                {/* Voice Invite Action */}
+                {isVoiceInviteMetadata(msg.metadata) && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border border-[#84CC16]/60 bg-[#141417] px-3 py-2">
+                    <span className="flex items-center gap-1.5 font-mono text-xs font-bold text-[#84CC16]">
+                      <PhoneCall className="h-3.5 w-3.5 animate-pulse" />
+                      ПРИГЛАШЕНИЕ В ВОЙС
+                      {msg.metadata.room_name ? ` (${msg.metadata.room_name})` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onJoinVoiceInvite?.(msg.metadata.room_id as string)}
+                      className="border border-[#84CC16] bg-[#84CC16] px-2.5 py-1 font-mono text-[11px] font-bold text-[#141417] transition-colors hover:bg-[#a3e635]"
+                    >
+                      [ ПОДКЛЮЧИТЬСЯ К ВОЙСУ ]
+                    </button>
+                  </div>
                 )}
 
                 {/* Reactions */}

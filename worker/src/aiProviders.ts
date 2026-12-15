@@ -22,8 +22,8 @@ export interface AiResult {
 }
 
 const GEMINI_MODELS = [
-  'gemini-flash-latest',
   'gemini-3-flash-preview',
+  'gemini-flash-latest',
   'gemini-3.5-flash',
   'gemma-4-31b-it',
 ];
@@ -43,7 +43,7 @@ async function callGemini(
     const isGemma = model.startsWith('gemma-');
     const response = await fetchFn(url, {
       method: 'POST',
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(12000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],

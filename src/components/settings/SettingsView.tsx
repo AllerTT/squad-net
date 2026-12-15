@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Bot,
   Check,
@@ -111,6 +111,24 @@ export function SettingsView({
     getEntranceBannerEnabled(),
   );
   const [copiedFriendId, setCopiedFriendId] = useState(false);
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
+
+  useEffect(() => {
+    if (activeCategory !== 'audio' || !navigator.mediaDevices?.enumerateDevices) return;
+    void navigator.mediaDevices
+      .enumerateDevices()
+      .then((devices) => {
+        setAudioInputs(devices.filter((d) => d.kind === 'audioinput'));
+        setAudioOutputs(devices.filter((d) => d.kind === 'audiooutput'));
+      })
+      .catch(() => {});
+  }, [activeCategory]);
+
+  const updateAppCfg = (patch: Partial<AppUserConfig>) => {
+    setSoundConfig((prev) => ({ ...prev, ...patch }));
+    void saveAppConfig(patch);
+  };
 
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -252,9 +270,9 @@ export function SettingsView({
 
   return (
     <div className="h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6">
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr]">
         {/* Left category sidebar */}
-        <aside className="flex flex-col justify-between border border-[#2E2E34] bg-[#18181B] p-3">
+        <aside className="flex min-w-0 flex-col justify-between border border-[#2E2E34] bg-[#18181B] p-3">
           <div>
             <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] px-2 pb-2">
               <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
@@ -636,6 +654,52 @@ export function SettingsView({
                   </button>
                 </div>
 
+                <div className="space-y-2 border border-[#2E2E34] bg-[#242429] p-3">
+                  <div className="font-mono text-xs font-bold uppercase text-[#84CC16]">
+                    УСТРОЙСТВА ВВОДА И ВЫВОДА ВОЙСА
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="block space-y-1">
+                      <span className="font-mono text-[10px] text-[#A1A1AA]">
+                        МИКРОФОН (ВВОД)
+                      </span>
+                      <select
+                        value={soundConfig.voiceInputDeviceId}
+                        onChange={(e) =>
+                          updateAppCfg({ voiceInputDeviceId: e.target.value })
+                        }
+                        className="w-full border border-[#2E2E34] bg-[#141417] px-2.5 py-1.5 font-mono text-xs text-[#F4F4F5] focus:border-[#84CC16] focus:outline-none"
+                      >
+                        <option value="">По умолчанию системы</option>
+                        {audioInputs.map((d, idx) => (
+                          <option key={d.deviceId || idx} value={d.deviceId}>
+                            {d.label || `Микрофон ${idx + 1}`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="font-mono text-[10px] text-[#A1A1AA]">
+                        НАУШНИКИ / ДИНАМИКИ (ВЫВОД)
+                      </span>
+                      <select
+                        value={soundConfig.voiceOutputDeviceId}
+                        onChange={(e) =>
+                          updateAppCfg({ voiceOutputDeviceId: e.target.value })
+                        }
+                        className="w-full border border-[#2E2E34] bg-[#141417] px-2.5 py-1.5 font-mono text-xs text-[#F4F4F5] focus:border-[#84CC16] focus:outline-none"
+                      >
+                        <option value="">По умолчанию системы</option>
+                        {audioOutputs.map((d, idx) => (
+                          <option key={d.deviceId || idx} value={d.deviceId}>
+                            {d.label || `Динамики ${idx + 1}`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between border border-[#2E2E34] bg-[#18181B] px-3 py-2 font-mono text-xs">
                   <span className="text-[#A1A1AA]">ПРЯМЫЕ АУДИОПОТОКИ / HITMO</span>
                   <span className="text-[#84CC16]">[ ВКЛЮЧЕНО ]</span>
@@ -862,10 +926,149 @@ export function SettingsView({
                   </button>
                 </div>
 
+                {/* Оверлей поверх игр и авто-статус игры */}
+                <div className="space-y-3 border border-[#2E2E34] bg-[#242429] p-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-mono text-xs font-bold text-[#84CC16]">
+                        ОВЕРЛЕЙ ВОЙСА ПОВЕРХ ИГР (СПРАВА ВНИЗУ)
+                      </div>
+                      <div className="text-[11px] text-[#71717A]">
+                        Список участников звонка поверх всех окон и игр
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Оверлей поверх игр"
+                      aria-checked={soundConfig.overlayEnabled}
+                      onClick={() =>
+                        updateAppCfg({ overlayEnabled: !soundConfig.overlayEnabled })
+                      }
+                      className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                        soundConfig.overlayEnabled
+                          ? 'border-[#84CC16] bg-[#84CC16]/30'
+                          : 'border-[#3F3F46] bg-[#18181B]'
+                      }`}
+                    >
+                      <span
+                        className={`block h-4 w-4 transition-transform ${
+                          soundConfig.overlayEnabled
+                            ? 'translate-x-5 bg-[#84CC16]'
+                            : 'translate-x-1 bg-[#71717A]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1">
+                      <span className="flex items-center justify-between font-mono text-[10px] text-[#A1A1AA]">
+                        <span>ПРОЗРАЧНОСТЬ ОВЕРЛЕЯ</span>
+                        <span className="text-[#84CC16]">
+                          {Math.round(soundConfig.overlayOpacity * 100)}%
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={15}
+                        max={100}
+                        value={Math.round(soundConfig.overlayOpacity * 100)}
+                        onChange={(e) =>
+                          updateAppCfg({
+                            overlayOpacity: Number(e.target.value) / 100,
+                          })
+                        }
+                        className="w-full accent-[#84CC16]"
+                      />
+                    </label>
+
+                    <div className="space-y-1">
+                      <span className="block font-mono text-[10px] text-[#A1A1AA]">
+                        ВИД ОВЕРЛЕЯ
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateAppCfg({ overlayStyle: 'messenger' })}
+                          className={`flex-1 border px-2 py-1 font-mono text-[10px] font-bold ${
+                            soundConfig.overlayStyle === 'messenger'
+                              ? 'border-[#84CC16] bg-[#84CC16]/20 text-[#84CC16]'
+                              : 'border-[#2E2E34] bg-[#18181B] text-[#A1A1AA]'
+                          }`}
+                        >
+                          МЕССЕНДЖЕР
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateAppCfg({ overlayStyle: 'compact' })}
+                          className={`flex-1 border px-2 py-1 font-mono text-[10px] font-bold ${
+                            soundConfig.overlayStyle === 'compact'
+                              ? 'border-[#84CC16] bg-[#84CC16]/20 text-[#84CC16]'
+                              : 'border-[#2E2E34] bg-[#18181B] text-[#A1A1AA]'
+                          }`}
+                        >
+                          МИНИАТЮРА
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppCfg({
+                          overlayShowAvatars: !soundConfig.overlayShowAvatars,
+                        })
+                      }
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-bold ${
+                        soundConfig.overlayShowAvatars
+                          ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                          : 'border-[#2E2E34] bg-[#18181B] text-[#71717A]'
+                      }`}
+                    >
+                      {soundConfig.overlayShowAvatars ? '[✓] С АВАТАРКАМИ' : '[ ] БЕЗ АВАТАРОК'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppCfg({
+                          overlayShowEffects: !soundConfig.overlayShowEffects,
+                        })
+                      }
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-bold ${
+                        soundConfig.overlayShowEffects
+                          ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                          : 'border-[#2E2E34] bg-[#18181B] text-[#71717A]'
+                      }`}
+                    >
+                      {soundConfig.overlayShowEffects ? '[✓] С ЭФФЕКТАМИ' : '[ ] БЕЗ ЭФФЕКТОВ'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppCfg({
+                          autoDetectGame: !soundConfig.autoDetectGame,
+                        })
+                      }
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-bold ${
+                        soundConfig.autoDetectGame
+                          ? 'border-[#FB923C] bg-[#FB923C]/15 text-[#FB923C]'
+                          : 'border-[#2E2E34] bg-[#18181B] text-[#71717A]'
+                      }`}
+                    >
+                      {soundConfig.autoDetectGame
+                        ? '[✓] АВТО-СТАТУС «ИГРАЕТ В...»'
+                        : '[ ] РУЧНОЙ СТАТУС ИГРЫ'}
+                    </button>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
                   <div>
                     <div className="font-mono text-xs text-[#F4F4F5]">
-                      Уведомления ИИ-советника о миссиях
+                      Уведомления от <span className="font-black text-[#FACC15]">👑 Гаусса</span> о миссиях
                     </div>
                     <div className="text-[11px] text-[#71717A]">
                       Ежедневные кооп-ивенты и уведомления о челленджах отряда
@@ -874,7 +1077,7 @@ export function SettingsView({
                   <button
                     type="button"
                     role="switch"
-                    aria-label="Уведомления ИИ-советника"
+                    aria-label="Уведомления от Гаусса"
                     aria-checked={aiAlerts}
                     onClick={() =>
                       setAiAlerts((prev) => {

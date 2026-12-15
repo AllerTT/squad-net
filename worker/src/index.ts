@@ -26,33 +26,48 @@ interface DailyCoopPayload {
 }
 
 export async function fetchSteamCoverUrl(title: string): Promise<string | null> {
-  const cleanTitle = title.trim();
-  if (!cleanTitle) return null;
-  try {
-    const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(cleanTitle)}&l=russian&cc=ru`;
-    const res = await fetch(searchUrl, {
-      method: 'GET',
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      items?: Array<{
-        id?: number;
-        header_image?: string;
-        tiny_image?: string;
-        capsule_231x87?: string;
-      }>;
-    };
-    const item = data.items?.[0];
-    if (!item) return null;
-    if (item.header_image) return item.header_image;
-    if (typeof item.id === 'number' && item.id > 0) {
-      return `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`;
+  const rawTitle = title.trim();
+  if (!rawTitle) return null;
+
+  const cleanedTitle = rawTitle.split('(')[0].split(':')[0].trim();
+  const terms = Array.from(new Set([cleanedTitle, rawTitle].filter(Boolean)));
+  const locales: Array<{ cc: 'ru' | 'us'; l: 'russian' | 'english' }> = [
+    { cc: 'ru', l: 'russian' },
+    { cc: 'us', l: 'english' },
+  ];
+
+  for (const term of terms) {
+    for (const { cc, l } of locales) {
+      try {
+        const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=${l}&cc=${cc}`;
+        const res = await fetch(searchUrl, {
+          method: 'GET',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          items?: Array<{
+            id?: number;
+            header_image?: string;
+            tiny_image?: string;
+            capsule_231x87?: string;
+          }>;
+        };
+        const item = data.items?.[0];
+        if (!item) continue;
+        if (typeof item.id === 'number' && item.id > 0) {
+          return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`;
+        }
+        if (item.header_image || item.tiny_image || item.capsule_231x87) {
+          return item.header_image ?? item.tiny_image ?? item.capsule_231x87 ?? null;
+        }
+      } catch {
+        // Try next locale/term
+      }
     }
-    return item.tiny_image ?? item.capsule_231x87 ?? null;
-  } catch {
-    return null;
   }
+
+  return null;
 }
 
 interface ChallengePayload {
@@ -64,6 +79,7 @@ interface ChallengePayload {
 interface EventPayload {
   title: string;
   description: string;
+  effect?: 'fire' | 'neon' | 'glitch' | 'rainbow';
   missions: Array<{
     code: string;
     title: string;
@@ -223,7 +239,26 @@ async function generateAndStoreDailyCoop(env: AiEnv): Promise<{
   return { game, provider: ai.provider };
 }
 
-async function handleSteamGames(steamId: string, env: AiEnv): Promise<Response> {
+interface SteamGameRow {
+  appid: number;
+  name: string;
+  playtime_forever?: number;
+  img_icon_url?: string;
+}
+
+function mapSteamGames(rawGames: SteamGameRow[]) {
+  return rawGames
+    .sort((a, b) => (b.playtime_forever ?? 0) - (a.playtime_forever ?? 0))
+    .slice(0, 100)
+    .map((g) => ({
+      appid: g.appid,
+      title: g.name,
+      hours_played: Math.round(((g.playtime_forever ?? 0) / 60) * 10) / 10,
+      cover_url: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${g.appid}/header.jpg`,
+    }));
+}
+
+export async function handleSteamGames(steamId: string, env: AiEnv): Promise<Response> {
   const cleanId = steamId.trim();
   if (!/^\d{17}$/.test(cleanId)) {
     return jsonResponse(
@@ -251,19 +286,8 @@ async function handleSteamGames(steamId: string, env: AiEnv): Promise<Response> 
     `&steamid=${encodeURIComponent(cleanId)}` +
     `&include_appinfo=true&include_played_free_games=true&format=json`;
 
-  const res = await fetch(steamUrl);
-  if (res.status === 401 || res.status === 403) {
-    return jsonResponse(
-      {
-        ok: false,
-        error:
-          'Профиль Steam скрыт. Откройте доступ к списку игр в настройках приватности Steam.',
-      },
-      403,
-    );
-  }
-
-  if (!res.ok) {
+  const res = await fetch(steamUrl, { signal: AbortSignal.timeout(8000) });
+  if (res.status !== 401 && res.status !== 403 && !res.ok) {
     return jsonResponse(
       {
         ok: false,
@@ -273,40 +297,78 @@ async function handleSteamGames(steamId: string, env: AiEnv): Promise<Response> 
     );
   }
 
-  const data = (await res.json()) as {
-    response?: {
-      games?: Array<{
-        appid: number;
-        name: string;
-        playtime_forever?: number;
-        img_icon_url?: string;
-      }>;
+  let rawGames: SteamGameRow[] | undefined;
+  if (res.ok) {
+    const data = (await res.json()) as {
+      response?: {
+        games?: SteamGameRow[];
+      };
     };
-  };
-
-  const rawGames = data.response?.games;
-  if (!rawGames || rawGames.length === 0) {
-    return jsonResponse(
-      {
-        ok: false,
-        error:
-          'Профиль Steam скрыт или библиотека игр пуста. Проверьте настройки приватности Steam.',
-      },
-      403,
-    );
+    rawGames = data.response?.games;
   }
 
-  const games = rawGames
-    .sort((a, b) => (b.playtime_forever ?? 0) - (a.playtime_forever ?? 0))
-    .slice(0, 100)
-    .map((g) => ({
-      appid: g.appid,
-      title: g.name,
-      hours_played: Math.round(((g.playtime_forever ?? 0) / 60) * 10) / 10,
-      cover_url: `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/header.jpg`,
-    }));
+  if (rawGames && rawGames.length > 0) {
+    return jsonResponse({ ok: true, games: mapSteamGames(rawGames) });
+  }
 
-  return jsonResponse({ ok: true, games });
+  // Fallback 1: GetRecentlyPlayedGames
+  try {
+    const recentUrl =
+      `https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v0001/` +
+      `?key=${encodeURIComponent(env.STEAM_API_KEY)}` +
+      `&steamid=${encodeURIComponent(cleanId)}&format=json`;
+    const recentRes = await fetch(recentUrl, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (recentRes.ok) {
+      const recentData = (await recentRes.json()) as {
+        response?: {
+          games?: SteamGameRow[];
+        };
+      };
+      const recentGames = recentData.response?.games;
+      if (recentGames && recentGames.length > 0) {
+        return jsonResponse({ ok: true, games: mapSteamGames(recentGames) });
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+
+  // Fallback 2: Check GetPlayerSummaries to distinguish hidden profile vs hidden Game Details
+  let visibilityState: number | undefined;
+  try {
+    const summaryUrl =
+      `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/` +
+      `?key=${encodeURIComponent(env.STEAM_API_KEY)}` +
+      `&steamids=${encodeURIComponent(cleanId)}&format=json`;
+    const summaryRes = await fetch(summaryUrl, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (summaryRes.ok) {
+      const summaryData = (await summaryRes.json()) as {
+        response?: {
+          players?: Array<{ communityvisibilitystate?: number }>;
+        };
+      };
+      visibilityState = summaryData.response?.players?.[0]?.communityvisibilitystate;
+    }
+  } catch {
+    // Non-fatal check
+  }
+
+  const errorMessage =
+    visibilityState === 3
+      ? 'Профиль Steam открыт, но «Доступ к игровой информации» скрыт или библиотека игр пуста. Откройте «Доступ к игровой информации» в настройках приватности Steam.'
+      : 'Профиль Steam скрыт. Откройте «Мой профиль» и «Доступ к игровой информации» в настройках приватности Steam.';
+
+  return jsonResponse(
+    {
+      ok: false,
+      error: errorMessage,
+    },
+    403,
+  );
 }
 
 export default {
@@ -347,7 +409,7 @@ export default {
         const ai = await callFreeAiWithFallback(
           {
             systemPrompt:
-              'Ты — тактический ИИ-советник для геймеров SQUAD_NET. Учитывай библиотеку отряда как контекст и ориентир, но свободно рекомендуй новые релизы и любые внешние игры, подходящие под запрос. Отвечай кратко, по делу и на русском языке (2-4 предложения).',
+              'Ты — Гаусс, харизматичный тактический ИИ-советник для геймеров SQUAD_NET. Учитывай библиотеку отряда как контекст и ориентир, но свободно рекомендуй новые релизы и любые внешние игры, подходящие под запрос. Отвечай кратко, по делу и на русском языке (2-4 предложения). При желании можешь выделять важные слова тегами [gold]...[/gold], [lime]...[/lime], [cyan]...[/cyan], [b]...[/b] или [s]...[/s].',
             prompt: `${gamesContext}\nЗапрос игрока: ${userPrompt}`,
           },
           env,
@@ -370,7 +432,7 @@ export default {
           {
             jsonMode: true,
             systemPrompt:
-              'Ты — генератор фановых игровых челленджей для SQUAD_NET. Отвечай строго JSON на русском языке.',
+              'Ты — Гаусс, генератор фановых игровых челленджей для SQUAD_NET. Отвечай строго JSON на русском языке.',
             prompt: `Придумай челлендж для игры "${gameTitle}" на ${playerCount} игроков. Особые условия: "${conditions}". Верни JSON: {"title": string, "description": string, "difficulty": "Лёгкий" | "Средний" | "Хардкор"}.`,
           },
           env,
@@ -399,8 +461,8 @@ export default {
           {
             jsonMode: true,
             systemPrompt:
-              'Ты — гейм-мастер SQUAD_NET. Создай короткое игровое событие и 2-3 тайные миссии на русском языке строго в JSON.',
-            prompt: `Игры отряда: ${gamesList}. Верни JSON: {"title": string, "description": string, "missions": [{"code": string, "title": string, "description": string, "reward_pts": number}]}.`,
+              'Ты — Гаусс, эпичный гейм-мастер SQUAD_NET. Создай яркое игровое событие и 2-3 тайные миссии на русском языке строго в JSON. В полях title и description обязательно используй разметку оформления, чтобы выделить ключевые слова: [rainbow]текст[/rainbow], [fire]текст[/fire], [gold]текст[/gold], [lime]текст[/lime], [cyan]текст[/cyan], [purple]текст[/purple], [red]текст[/red], [s]зачёркнуто[/s], [b]жирно[/b], [glitch]глитч[/glitch].',
+            prompt: `Игры отряда: ${gamesList}. Верни JSON: {"title": string, "description": string, "effect": "fire" | "neon" | "glitch" | "rainbow", "missions": [{"code": string, "title": string, "description": string, "reward_pts": number}]}.`,
           },
           env,
         );

@@ -1,5 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, protocol, shell, Tray } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  protocol,
+  screen,
+  shell,
+  Tray,
+} from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +37,7 @@ const appState = app as typeof app & { isQuitting?: boolean };
 appState.isQuitting = false;
 
 let mainWindow: BrowserWindow | null = null;
+let overlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayIcon: Electron.NativeImage | null = null;
 let minimizeToTrayEnabled = true;
@@ -266,6 +281,29 @@ function createWindow(): void {
     },
   });
 
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === 'squad-screen-popout' || url === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 960,
+          height: 540,
+          minWidth: 420,
+          minHeight: 260,
+          frame: true,
+          autoHideMenuBar: true,
+          backgroundColor: '#141417',
+          title: 'SQUAD_NET // Демонстрация экрана',
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        },
+      };
+    }
+    return { action: 'deny' };
+  });
+
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
     mainWindow.loadURL(devServerUrl);
@@ -416,6 +454,232 @@ ipcMain.handle('file:pickAudio', async () => {
   };
 });
 
+ipcMain.handle('voice:getScreenSources', async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ['window', 'screen'],
+    thumbnailSize: { width: 320, height: 180 },
+  });
+  return sources.map((source) => ({
+    id: source.id,
+    name: source.name,
+    thumbnailDataUrl: source.thumbnail.toDataURL(),
+    kind: (source.id.startsWith('screen:') ? 'screen' : 'window') as 'screen' | 'window',
+  }));
+});
+
+interface OverlayMember {
+  userId: string;
+  handle: string;
+  avatarUrl?: string | null;
+  isSpeaking: boolean;
+  isMuted: boolean;
+  isDeafened: boolean;
+  isScreenSharing: boolean;
+}
+
+interface OverlayPayload {
+  roomName: string;
+  members: OverlayMember[];
+  config: {
+    enabled: boolean;
+    opacity: number;
+    style: 'compact' | 'messenger';
+    showAvatars: boolean;
+    showEffects: boolean;
+  };
+}
+
+function escapeOverlayHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildOverlayBodyHtml(payload: OverlayPayload): string {
+  const { roomName, members, config } = payload;
+  const isCompact = config.style === 'compact';
+  const alpha = Math.max(0.15, Math.min(1, Number(config.opacity) || 0.88));
+
+  const rows = members
+    .slice(0, 8)
+    .map((m) => {
+      const speakGlow =
+        config.showEffects && m.isSpeaking
+          ? 'box-shadow: 0 0 10px rgba(132,204,22,0.55); border-color: #84CC16;'
+          : 'border-color: #2E2E34;';
+      const dotColor = m.isSpeaking
+        ? '#84CC16'
+        : m.isDeafened
+          ? '#EF4444'
+          : m.isMuted
+            ? '#FB923C'
+            : '#52525B';
+      const avatarHtml = config.showAvatars
+        ? m.avatarUrl
+          ? `<img src="${escapeOverlayHtml(m.avatarUrl)}" style="width:${isCompact ? 18 : 24}px;height:${isCompact ? 18 : 24}px;object-fit:cover;border:1px solid #2E2E34;" />`
+          : `<div style="width:${isCompact ? 18 : 24}px;height:${isCompact ? 18 : 24}px;background:#18181B;border:1px solid #2E2E34;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#84CC16;">${escapeOverlayHtml(m.handle.slice(0, 2).toUpperCase())}</div>`
+        : '';
+      const badges = [
+        m.isScreenSharing ? '<span style="color:#FB923C;">[LIVE]</span>' : '',
+        m.isDeafened ? '<span style="color:#EF4444;">[DEAF]</span>' : m.isMuted ? '<span style="color:#FB923C;">[MUTE]</span>' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:${isCompact ? '3px 6px' : '5px 8px'};background:rgba(24,24,27,0.92);border:1px solid #2E2E34;${speakGlow}">
+        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+          <span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};flex-shrink:0;"></span>
+          ${avatarHtml}
+          <span style="font-size:${isCompact ? '11px' : '12px'};font-weight:${m.isSpeaking ? '800' : '600'};color:${m.isSpeaking ? '#84CC16' : '#F4F4F5'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@${escapeOverlayHtml(m.handle)}</span>
+        </div>
+        <div style="font-size:9px;font-weight:700;flex-shrink:0;">${badges}</div>
+      </div>`;
+    })
+    .join('');
+
+  const headerHtml = isCompact
+    ? ''
+    : `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;background:rgba(30,30,34,0.96);border-bottom:1px solid #2E2E34;font-size:10px;font-weight:700;color:#84CC16;letter-spacing:0.06em;">
+        <span>SQUAD_NET // #${escapeOverlayHtml(roomName)}</span>
+        <span>${members.length}</span>
+      </div>`;
+
+  return `<div style="opacity:${alpha};font-family:Consolas,monospace;background:rgba(20,20,23,0.92);border:1px solid ${config.showEffects ? 'rgba(132,204,22,0.55)' : '#2E2E34'};overflow:hidden;">
+    ${headerHtml}
+    <div style="padding:${isCompact ? '4px' : '6px'};display:flex;flex-direction:column;gap:4px;">
+      ${rows}
+    </div>
+  </div>`;
+}
+
+function hideOverlayWindow(): void {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.hide();
+  }
+}
+
+ipcMain.handle('overlay:hide', () => {
+  hideOverlayWindow();
+  return { ok: true };
+});
+
+ipcMain.handle('overlay:update', async (_event, payload: OverlayPayload) => {
+  if (!payload?.config?.enabled || !payload.members || payload.members.length === 0) {
+    hideOverlayWindow();
+    return { ok: true };
+  }
+
+  const isCompact = payload.config.style === 'compact';
+  const width = isCompact ? 236 : 286;
+  const rowHeight = isCompact ? 28 : 38;
+  const headerHeight = isCompact ? 8 : 32;
+  const visibleCount = Math.min(8, payload.members.length);
+  const height = Math.min(420, headerHeight + visibleCount * rowHeight + 12);
+
+  const { workArea } = screen.getPrimaryDisplay();
+  const x = Math.round(workArea.x + workArea.width - width - 16);
+  const y = Math.round(workArea.y + workArea.height - height - 16);
+
+  if (!overlayWindow || overlayWindow.isDestroyed()) {
+    overlayWindow = new BrowserWindow({
+      width,
+      height,
+      x,
+      y,
+      frame: false,
+      transparent: true,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: false,
+      resizable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+    overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+    await overlayWindow.loadURL(
+      'data:text/html;charset=utf-8,' +
+        encodeURIComponent(
+          '<!doctype html><html><body style="margin:0;padding:0;background:transparent;overflow:hidden;"><div id="root"></div></body></html>',
+        ),
+    );
+    overlayWindow.on('closed', () => {
+      overlayWindow = null;
+    });
+  } else {
+    overlayWindow.setBounds({ x, y, width, height });
+  }
+
+  const html = buildOverlayBodyHtml(payload);
+  await overlayWindow.webContents.executeJavaScript(
+    `document.getElementById('root').innerHTML = ${JSON.stringify(html)};`,
+  );
+  if (!overlayWindow.isVisible()) {
+    overlayWindow.showInactive();
+  }
+  return { ok: true };
+});
+
+const KNOWN_GAMES: Array<{ match: RegExp; name: string }> = [
+  { match: /\bdota2(\.exe)?\b/i, name: 'Dota 2' },
+  { match: /\bcs2(\.exe)?\b/i, name: 'Counter-Strike 2' },
+  { match: /\bfortniteclient/i, name: 'Fortnite' },
+  { match: /\bterraria(\.exe)?\b/i, name: 'Terraria' },
+  { match: /\bminecraft/i, name: 'Minecraft' },
+  { match: /\blethal company(\.exe)?\b/i, name: 'Lethal Company' },
+  { match: /\brepo(\.exe)?\b/i, name: 'R.E.P.O.' },
+  { match: /\bpeak(\.exe)?\b/i, name: 'PEAK' },
+  { match: /\bvalheim(\.exe)?\b/i, name: 'Valheim' },
+  { match: /\brustclient(\.exe)?\b|\brust(\.exe)?\b/i, name: 'Rust' },
+  { match: /\br5apex(\.exe)?\b/i, name: 'Apex Legends' },
+  { match: /\bgta5(\.exe)?\b/i, name: 'GTA V' },
+  { match: /\bcyberpunk2077(\.exe)?\b/i, name: 'Cyberpunk 2077' },
+  { match: /\beldenring(\.exe)?\b/i, name: 'Elden Ring' },
+  { match: /\bphasmophobia(\.exe)?\b/i, name: 'Phasmophobia' },
+  { match: /\bhelldivers2(\.exe)?\b/i, name: 'Helldivers 2' },
+  { match: /\bpalworld/i, name: 'Palworld' },
+  { match: /\bbg3(_dx11)?(\.exe)?\b/i, name: "Baldur's Gate 3" },
+  { match: /\bvalorant/i, name: 'Valorant' },
+  { match: /\bleague of legends/i, name: 'League of Legends' },
+  { match: /\boverwatch(\.exe)?\b/i, name: 'Overwatch 2' },
+  { match: /\bwarframe/i, name: 'Warframe' },
+  { match: /\bgenshinimpact(\.exe)?\b/i, name: 'Genshin Impact' },
+  { match: /\bfactorio(\.exe)?\b/i, name: 'Factorio' },
+  { match: /\bdeep rock galactic|fsd-win64-shipping/i, name: 'Deep Rock Galactic' },
+  { match: /\bcontent warning(\.exe)?\b/i, name: 'Content Warning' },
+];
+
+ipcMain.handle('game:detectRunning', async () => {
+  return await new Promise<{ gameName: string | null }>((resolve) => {
+    const cmd = process.platform === 'win32' ? 'tasklist' : 'ps';
+    const args = process.platform === 'win32' ? ['/FO', 'CSV', '/NH'] : ['-eo', 'comm='];
+    execFile(cmd, args, { timeout: 2000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      if (err || !stdout) {
+        resolve({ gameName: null });
+        return;
+      }
+      for (const entry of KNOWN_GAMES) {
+        if (entry.match.test(stdout)) {
+          resolve({ gameName: entry.name });
+          return;
+        }
+      }
+      resolve({ gameName: null });
+    });
+  });
+});
+
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
+}
+
 app.whenReady().then(() => {
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.squadnet.app');
@@ -441,6 +705,10 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   appState.isQuitting = true;
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.close();
+    overlayWindow = null;
+  }
 });
 
 app.on('window-all-closed', () => {

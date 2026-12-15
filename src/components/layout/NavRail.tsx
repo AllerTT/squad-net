@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { MessageSquare, Gamepad2, Music, User, Settings } from 'lucide-react';
+import {
+  MessageSquare,
+  Gamepad2,
+  Music,
+  User,
+  Settings,
+  Mic,
+  MicOff,
+  Headphones,
+  HeadphoneOff,
+} from 'lucide-react';
 import type { UserStatus } from '../../types/domain';
 import type { TabId } from '../../types/navigation';
 
@@ -11,6 +21,13 @@ interface NavRailProps {
   userStatus: string;
   userStatusId?: UserStatus;
   onStatusChange?: (status: UserStatus) => void;
+  userPlayingGame?: string | null;
+  onPlayingGameChange?: (gameName: string | null) => void;
+  isVoiceConnected?: boolean;
+  isVoiceMuted?: boolean;
+  isVoiceDeafened?: boolean;
+  onToggleVoiceMute?: () => void;
+  onToggleVoiceDeafen?: () => void;
   userAvatarUrl?: string | null;
 }
 
@@ -21,6 +38,12 @@ const STATUS_OPTIONS: Array<{
   textClass: string;
 }> = [
   { id: 'online', label: 'В СЕТИ', dotClass: 'bg-[#84CC16]', textClass: 'text-[#84CC16]' },
+  {
+    id: 'playing',
+    label: 'В ИГРЕ',
+    dotClass: 'bg-[#FB923C]',
+    textClass: 'text-[#FB923C]',
+  },
   {
     id: 'away',
     label: 'ПРОПАЛ / УСНУЛ',
@@ -59,10 +82,27 @@ export function NavRail({
   userStatus,
   userStatusId,
   onStatusChange,
+  userPlayingGame = null,
+  onPlayingGameChange,
+  isVoiceConnected = false,
+  isVoiceMuted = false,
+  isVoiceDeafened = false,
+  onToggleVoiceMute,
+  onToggleVoiceDeafen,
   userAvatarUrl,
 }: NavRailProps) {
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [gameDraft, setGameDraft] = useState(userPlayingGame ?? '');
   const statusContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setGameDraft(userPlayingGame ?? '');
+  }, [userPlayingGame]);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [userAvatarUrl]);
 
   useEffect(() => {
     if (!statusMenuOpen) return;
@@ -106,7 +146,7 @@ export function NavRail({
             ? 'text-red-400'
             : 'text-[#84CC16]';
   return (
-    <aside className="w-[92px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col items-center justify-between py-3 px-2 select-none">
+    <aside className="w-[76px] md:w-[92px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col items-center justify-between py-3 px-1.5 md:px-2 select-none">
       <nav aria-label="Основная навигация" className="w-full flex flex-col gap-2">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -140,13 +180,48 @@ export function NavRail({
                 </span>
               )}
               <Icon className="w-5 h-5" />
-              <span className="text-[11px] leading-tight text-center">{item.label}</span>
+              <span className="text-[10px] md:text-[11px] leading-tight text-center">{item.label}</span>
             </button>
           );
         })}
       </nav>
 
       <div ref={statusContainerRef} className="relative w-full pt-3 border-t border-[#2E2E34]">
+        {isVoiceConnected && (
+          <div
+            aria-label="Управление звуком в звонке"
+            className="mb-2 flex w-full items-center justify-center gap-1"
+          >
+            <button
+              type="button"
+              onClick={onToggleVoiceMute}
+              title={isVoiceMuted ? 'Включить микрофон' : 'Выключить микрофон'}
+              className={`flex flex-1 items-center justify-center border py-1.5 transition-colors ${
+                isVoiceMuted
+                  ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                  : 'border-[#2E2E34] bg-[#242429] text-[#84CC16] hover:border-[#84CC16]'
+              }`}
+            >
+              {isVoiceMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleVoiceDeafen}
+              title={isVoiceDeafened ? 'Включить звук' : 'Выключить звук'}
+              className={`flex flex-1 items-center justify-center border py-1.5 transition-colors ${
+                isVoiceDeafened
+                  ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                  : 'border-[#2E2E34] bg-[#242429] text-[#84CC16] hover:border-[#84CC16]'
+              }`}
+            >
+              {isVoiceDeafened ? (
+                <HeadphoneOff className="h-3.5 w-3.5" />
+              ) : (
+                <Headphones className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        )}
         <button
           type="button"
           aria-label="Статус пользователя"
@@ -155,10 +230,11 @@ export function NavRail({
           className="w-full flex flex-col items-center gap-1 text-center rounded-md p-1 transition-colors hover:bg-[#242429]"
         >
           <div className="w-8 h-8 rounded-md bg-[#242429] border border-[#2E2E34] flex items-center justify-center relative">
-            {userAvatarUrl ? (
+            {userAvatarUrl && !avatarLoadFailed ? (
               <img
                 src={userAvatarUrl}
                 alt={userHandle}
+                onError={() => setAvatarLoadFailed(true)}
                 className="w-full h-full rounded-md object-cover"
               />
             ) : (
@@ -173,7 +249,7 @@ export function NavRail({
             {userHandle}
           </span>
           <span className={`font-mono text-[9px] uppercase leading-tight ${statusTextClass}`}>
-            [{userStatus}]
+            [{userStatusId === 'playing' && userPlayingGame ? `ИГРА: ${userPlayingGame}` : userStatus}]
           </span>
         </button>
 
@@ -209,6 +285,39 @@ export function NavRail({
                 );
               })}
             </div>
+            {onPlayingGameChange && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = gameDraft.trim();
+                  onPlayingGameChange(trimmed || null);
+                  if (trimmed) {
+                    onStatusChange?.('playing');
+                  }
+                  setStatusMenuOpen(false);
+                }}
+                className="mt-2 border-t border-[#2E2E34] pt-2"
+              >
+                <div className="mb-1 font-mono text-[9px] uppercase tracking-wider text-[#FB923C]">
+                  ИГРАЕТ В...
+                </div>
+                <div className="flex gap-1">
+                  <input
+                    type="text"
+                    value={gameDraft}
+                    onChange={(e) => setGameDraft(e.target.value)}
+                    placeholder="Dota 2, CS2..."
+                    className="min-w-0 flex-1 border border-[#2E2E34] bg-[#141417] px-2 py-1 font-mono text-[10px] text-[#F4F4F5] placeholder-[#71717A] focus:border-[#FB923C] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="border border-[#FB923C]/60 bg-[#FB923C]/15 px-2 py-1 font-mono text-[10px] font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
+                  >
+                    ОК
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </div>

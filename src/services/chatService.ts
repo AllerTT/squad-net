@@ -285,6 +285,80 @@ export const chatService = {
     };
   },
 
+  async kickRoomMember(roomId: string, targetUserId: string): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client
+      .from('room_members')
+      .delete()
+      .eq('room_id', roomId)
+      .eq('user_id', targetUserId);
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
+  async leaveRoom(roomId: string, userId: string): Promise<void> {
+    const client = requireSupabase();
+    const { error: rpcError } = await client.rpc('leave_room_smart', {
+      p_room_id: roomId,
+    });
+    if (!rpcError) {
+      return;
+    }
+
+    const { error } = await client
+      .from('room_members')
+      .delete()
+      .eq('room_id', roomId)
+      .eq('user_id', userId);
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
+  async transferRoomOwnership(roomId: string, newOwnerId: string): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client.rpc('transfer_room_ownership', {
+      p_room_id: roomId,
+      p_new_owner_id: newOwnerId,
+    });
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
+  async deleteRoom(roomId: string): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client.from('rooms').delete().eq('id', roomId);
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
+  async setRoomGaussAuto(roomId: string, enabled: boolean): Promise<void> {
+    const client = requireSupabase();
+    const { error } = await client
+      .from('rooms')
+      .update({ gauss_auto_enabled: enabled })
+      .eq('id', roomId);
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
+  async touchRoomGaussLastAuto(roomId: string): Promise<void> {
+    const client = requireSupabase();
+    await client
+      .from('rooms')
+      .update({ gauss_last_auto_at: new Date().toISOString() })
+      .eq('id', roomId);
+  },
+
   async fetchMessages(roomId: string, limit = 100): Promise<MessageWithMeta[]> {
     const client = requireSupabase();
 

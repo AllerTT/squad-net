@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { computeSharedGames } from '../../lib/sharedGames';
+import { renderAiRichText } from '../../lib/aiMarkup';
+import { supabase } from '../../lib/supabase';
 import {
   canCreateManualChallenge,
   getActivePurchaseByCategory,
@@ -33,6 +35,7 @@ import type {
   UserGame,
 } from '../../types/domain';
 import { CreateBetModal } from './CreateBetModal';
+import { GaussBadge } from '../common/GaussBadge';
 
 export interface GamesAiViewProps {
   currentUserId: string;
@@ -47,6 +50,15 @@ interface AdvisorMessage {
   role: 'user' | 'ai';
   text: string;
 }
+
+type RecipientPickerAction =
+  | { kind: 'game_invite'; gameTitle: string }
+  | { kind: 'daily_coop'; gameTitle: string }
+  | { kind: 'challenge'; challenge: GeneratedChallenge; gameTitle: string }
+  | { kind: 'ai_event' };
+
+const FALLBACK_DAILY_COOP_COVER_URL =
+  'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1966720/header.jpg';
 
 export function GamesAiView({
   currentUserId,
@@ -64,7 +76,8 @@ export function GamesAiView({
   const [bets, setBets] = useState<Bet[]>([]);
   const [rooms, setRooms] = useState<RoomWithMeta[]>([]);
   const [friends, setFriends] = useState<Profile[]>([]);
-  const [inviteModalGame, setInviteModalGame] = useState<string | null>(null);
+  const [recipientPicker, setRecipientPicker] =
+    useState<RecipientPickerAction | null>(null);
 
   const [manualGameTitle, setManualGameTitle] = useState('');
   const [steamIdInput, setSteamIdInput] = useState(
@@ -129,23 +142,30 @@ export function GamesAiView({
       setHasSelfChallengePass(
         Boolean(getActivePurchaseByCategory(myPurchases, 'self_challenge_pass')),
       );
+      const acceptedFriends = friendships
+        .filter((f) => f.status === 'accepted')
+        .map((f) =>
+          f.requester_id === currentUserId ? f.addressee : f.requester,
+        )
+        .filter((p): p is Profile => Boolean(p));
+      const allowedFilterIds = new Set([
+        currentUserId,
+        ...acceptedFriends.map((f) => f.id),
+      ]);
+
       setProfiles(profs);
-      setSelectedUserIds((prev) =>
-        prev.length > 0 ? prev : profs.map((p) => p.id),
-      );
+      setFriends(acceptedFriends);
+      setSelectedUserIds((prev) => {
+        const filteredPrev = prev.filter((id) => allowedFilterIds.has(id));
+        return filteredPrev.length > 0
+          ? filteredPrev
+          : Array.from(allowedFilterIds);
+      });
       setCompanyGames(games);
       setDailyCoop(coop);
       setMissions(miss);
       setBets(betList);
       setRooms(roomList);
-      setFriends(
-        friendships
-          .filter((f) => f.status === 'accepted')
-          .map((f) =>
-            f.requester_id === currentUserId ? f.addressee : f.requester,
-          )
-          .filter((p): p is Profile => Boolean(p)),
-      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -160,6 +180,31 @@ export function GamesAiView({
   useEffect(() => {
     void loadAll();
   }, [loadAll, purchasesRefreshKey]);
+
+  useEffect(() => {
+    if (!supabase || !currentUserId) return;
+    const channel = supabase
+      .channel(`games-ai-sync:${currentUserId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'friendships' },
+        () => {
+          void loadAll();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'user_games' },
+        () => {
+          void loadAll();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase?.removeChannel(channel);
+    };
+  }, [currentUserId, loadAll]);
 
   const sharedGames = useMemo(
     () => computeSharedGames(companyGames, selectedUserIds),
@@ -235,58 +280,88 @@ export function GamesAiView({
     }
   };
 
-  const sendGameInviteToRoom = async (
-    targetRoomId: string,
-    gameTitle: string,
-    targetLabel: string,
+  const handleSelectRecipient = async (
+    target:
+      | { type: 'room'; room: RoomWithMeta }
+      | { type: 'friend'; friend: Profile },
   ) => {
-    setBusyAction(`invite-${gameTitle}`);
+    if (!recipientPicker) return;
+    const action = recipientPicker;
+    setBusyAction('recipient-action');
     setErrorMessage(null);
     try {
-      await chatService.sendMessage({
-        roomId: targetRoomId,
-        senderId: currentUserId,
-        content: `Зовёт отряд в ${gameTitle}!`,
-        messageType: 'text',
-        metadata: {
-          kind: 'game_invite',
-          game_title: gameTitle,
-          max_players: Math.max(2, selectedUserIds.length),
-          responses: { [currentUserId]: 'join' },
-        },
-      });
-      setInviteModalGame(null);
-      setStatusMessage(
-        `Приглашение в «${gameTitle}» отправлено в ${targetLabel}`,
-      );
+      let targetRoomId: string;
+      let targetLabel: string;
+
+      if (target.type === 'room') {
+        targetRoomId = target.room.id;
+        targetLabel = `#${target.room.name || 'комната'}`;
+      } else {
+        const dmRoom = await chatService.openOrCreateDm(
+          currentUserId,
+          target.friend.id,
+        );
+        targetRoomId = dmRoom.id;
+        targetLabel = `@${target.friend.handle}`;
+      }
+
+      if (action.kind === 'game_invite' || action.kind === 'daily_coop') {
+        await chatService.sendMessage({
+          roomId: targetRoomId,
+          senderId: currentUserId,
+          content: `Зовёт отряд в ${action.gameTitle}!`,
+          messageType: 'text',
+          metadata: {
+            kind: 'game_invite',
+            game_title: action.gameTitle,
+            max_players: Math.max(2, selectedUserIds.length),
+            responses: { [currentUserId]: 'join' },
+          },
+        });
+        if (action.kind === 'daily_coop') {
+          setCoopVoted(true);
+        }
+        setStatusMessage(
+          `Приглашение в «${action.gameTitle}» отправлено в ${targetLabel}`,
+        );
+      } else if (action.kind === 'challenge') {
+        await chatService.sendMessage({
+          roomId: targetRoomId,
+          senderId: currentUserId,
+          content: `[ЧЕЛЛЕНДЖ // ${action.challenge.difficulty.toUpperCase()}] «${action.challenge.title}» (${action.gameTitle}): ${action.challenge.description}`,
+          messageType: 'system',
+          metadata: {
+            kind: 'ai_challenge',
+            title: action.challenge.title,
+            difficulty: action.challenge.difficulty,
+            game: action.gameTitle,
+          },
+        });
+        setStatusMessage(
+          `Челлендж «${action.challenge.title}» отправлен в ${targetLabel}`,
+        );
+      } else if (action.kind === 'ai_event') {
+        const res = await gamesAiService.generateAiEventAndMissions(
+          targetRoomId,
+        );
+        setMissions((prev) => [...res.missions, ...prev]);
+        setStatusMessage(
+          `Событие «${res.title}» создано и отправлено в ${targetLabel}`,
+        );
+      }
+
+      setRecipientPicker(null);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Не удалось отправить приглашение',
+        err instanceof Error ? err.message : 'Не удалось выполнить отправку',
       );
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handleInviteToFriendDm = async (
-    friend: Profile,
-    gameTitle: string,
-  ) => {
-    setBusyAction(`invite-${gameTitle}`);
-    setErrorMessage(null);
-    try {
-      const dmRoom = await chatService.openOrCreateDm(currentUserId, friend.id);
-      await sendGameInviteToRoom(dmRoom.id, gameTitle, `@${friend.handle}`);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Не удалось отправить приглашение',
-      );
-      setBusyAction(null);
-    }
-  };
-
   const handleInviteToPlay = (gameTitle: string) => {
-    setInviteModalGame(gameTitle);
+    setRecipientPicker({ kind: 'game_invite', gameTitle });
   };
 
   const handleGenerateDailyCoop = async () => {
@@ -397,55 +472,17 @@ export function GamesAiView({
     }
   };
 
-  const handleSendChallengeToChat = async () => {
+  const handleSendChallengeToChat = () => {
     if (!generatedChallenge) return;
-    if (!activeRoomId) {
-      setStatusMessage(
-        'Выберите комнату в чатах, чтобы отправить челлендж',
-      );
-      return;
-    }
-    setBusyAction('challenge-chat');
-    setErrorMessage(null);
-    try {
-      await chatService.sendMessage({
-        roomId: activeRoomId,
-        senderId: currentUserId,
-        content: `[ЧЕЛЛЕНДЖ // ${generatedChallenge.difficulty.toUpperCase()}] «${generatedChallenge.title}» (${challengeGame}): ${generatedChallenge.description}`,
-        messageType: 'system',
-        metadata: {
-          kind: 'ai_challenge',
-          title: generatedChallenge.title,
-          difficulty: generatedChallenge.difficulty,
-          game: challengeGame,
-        },
-      });
-      setStatusMessage(`Челлендж «${generatedChallenge.title}» отправлен в чат`);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Не удалось отправить челлендж в чат',
-      );
-    } finally {
-      setBusyAction(null);
-    }
+    setRecipientPicker({
+      kind: 'challenge',
+      challenge: generatedChallenge,
+      gameTitle: challengeGame,
+    });
   };
 
-  const handleGenerateEvent = async () => {
-    setBusyAction('ai-event');
-    setErrorMessage(null);
-    try {
-      const res = await gamesAiService.generateAiEventAndMissions(
-        activeRoomId ?? '',
-      );
-      setMissions((prev) => [...res.missions, ...prev]);
-      setStatusMessage(`Событие «${res.title}» создано`);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Не удалось создать ИИ-событие',
-      );
-    } finally {
-      setBusyAction(null);
-    }
+  const handleGenerateEvent = () => {
+    setRecipientPicker({ kind: 'ai_event' });
   };
 
   const handleVoteMission = async (missionId: string, approve: boolean) => {
@@ -516,6 +553,23 @@ export function GamesAiView({
     [profiles],
   );
 
+  const squadFilterProfiles = useMemo(() => {
+    const friendIds = new Set(friends.map((f) => f.id));
+    const seen = new Set<string>();
+    const list: Profile[] = [];
+    for (const p of [
+      ...(currentUserProfile ? [currentUserProfile] : []),
+      ...profiles,
+      ...friends,
+    ]) {
+      if ((p.id === currentUserId || friendIds.has(p.id)) && !seen.has(p.id)) {
+        seen.add(p.id);
+        list.push(p);
+      }
+    }
+    return list;
+  }, [currentUserId, currentUserProfile, friends, profiles]);
+
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#141417] text-[#F4F4F5]">
       {(statusMessage || errorMessage) && (
@@ -540,16 +594,16 @@ export function GamesAiView({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-12">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto lg:overflow-hidden p-3 lg:p-4 lg:grid-cols-12">
         {/* LEFT COLUMN: SHARED GAMES */}
-        <section className="flex h-full min-h-0 flex-col overflow-y-auto border border-[#2E2E34] bg-[#18181B] lg:col-span-4">
+        <section className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto border border-[#2E2E34] bg-[#18181B] lg:col-span-4">
           <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
             <div>
               <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#F4F4F5]">
                 ОБЩИЕ ИГРЫ
               </h2>
               <p className="mt-0.5 font-mono text-[11px] text-[#A1A1AA]">
-                ОТРЯД ОНЛАЙН ({selectedUserIds.length}/{profiles.length})
+                ОТРЯД ОНЛАЙН ({selectedUserIds.length}/{squadFilterProfiles.length})
               </p>
             </div>
             <button
@@ -562,9 +616,9 @@ export function GamesAiView({
             </button>
           </div>
 
-          {profiles.length > 0 && (
+          {squadFilterProfiles.length > 0 && (
             <div className="flex flex-wrap gap-1.5 border-b border-[#2E2E34] px-3 py-2">
-              {profiles.map((prof) => {
+              {squadFilterProfiles.map((prof) => {
                 const active = selectedUserIds.includes(prof.id);
                 return (
                   <button
@@ -713,9 +767,12 @@ export function GamesAiView({
           {/* AI CO-OP GAME OF THE DAY */}
           <section className="border border-[#2E2E34] bg-[#18181B]">
             <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
-              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#F4F4F5]">
-                ИИ: КООП-ИГРА ДНЯ
-              </h2>
+              <div className="flex items-center gap-2">
+                <GaussBadge />
+                <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#F4F4F5]">
+                  КООП-ИГРА ДНЯ
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={handleGenerateDailyCoop}
@@ -732,16 +789,25 @@ export function GamesAiView({
 
             <div className="p-4">
               <div className="relative mb-3 flex h-32 flex-col justify-end overflow-hidden border border-[#2E2E34] bg-gradient-to-br from-[#242429] via-[#1E1E22] to-[#FB923C]/20 p-3">
-                {(dailyCoop?.cover_url || dailyCoop?.image_url) && (
-                  <img
-                    src={(dailyCoop.cover_url || dailyCoop.image_url) as string}
-                    alt={dailyCoop.title}
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                )}
+                {(() => {
+                  const dailyCoopCover = dailyCoop
+                    ? dailyCoop.cover_url ||
+                      dailyCoop.image_url ||
+                      (dailyCoop.title.toLowerCase().includes('lethal company')
+                        ? FALLBACK_DAILY_COOP_COVER_URL
+                        : null)
+                    : FALLBACK_DAILY_COOP_COVER_URL;
+                  return dailyCoopCover ? (
+                    <img
+                      src={dailyCoopCover}
+                      alt={dailyCoop?.title ?? 'Lethal Company'}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : null;
+                })()}
                 <div className="absolute inset-0 bg-gradient-to-t from-[#141417]/95 via-[#141417]/45 to-transparent" />
                 <div className="relative z-10 font-mono text-[10px] uppercase tracking-wider text-[#FB923C]">
                   {dailyCoop?.genre ?? 'КООПЕРАТИВ'} • ДО{' '}
@@ -765,10 +831,10 @@ export function GamesAiView({
               <button
                 type="button"
                 onClick={() => {
-                  setCoopVoted((v) => !v);
-                  if (dailyCoop) {
-                    void handleInviteToPlay(dailyCoop.title);
-                  }
+                  setRecipientPicker({
+                    kind: 'daily_coop',
+                    gameTitle: dailyCoop?.title ?? 'Lethal Company',
+                  });
                 }}
                 className="w-full border border-[#84CC16] bg-[#84CC16] py-2 font-mono text-xs font-bold tracking-wider text-[#141417] transition-opacity hover:opacity-90"
               >
@@ -780,10 +846,8 @@ export function GamesAiView({
           {/* AI GAME ADVISOR */}
           <section className="flex min-h-[280px] flex-1 flex-col border border-[#2E2E34] bg-[#18181B]">
             <div className="flex items-center gap-2 border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
-              <Bot className="h-4 w-4 text-[#84CC16]" />
-              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#F4F4F5]">
-                ИИ-СОВЕТНИК
-              </h2>
+              <Bot className="h-4 w-4 text-[#FACC15]" />
+              <GaussBadge subtitle="СОВЕТНИК" />
             </div>
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -792,18 +856,20 @@ export function GamesAiView({
                   key={msg.id}
                   className={`border p-2.5 text-xs leading-relaxed ${
                     msg.role === 'ai'
-                      ? 'border-[#84CC16]/30 bg-[#242429] text-[#F4F4F5]'
+                      ? 'border-[#FACC15]/35 bg-[#242429] text-[#F4F4F5]'
                       : 'border-[#2E2E34] bg-[#1E1E22] text-[#A1A1AA]'
                   }`}
                 >
                   <div
                     className={`mb-1 font-mono text-[10px] font-bold ${
-                      msg.role === 'ai' ? 'text-[#84CC16]' : 'text-[#A1A1AA]'
+                      msg.role === 'ai' ? 'text-[#FACC15]' : 'text-[#A1A1AA]'
                     }`}
                   >
-                    {msg.role === 'ai' ? 'ИИ-СОВЕТНИК:' : 'ВЫ:'}
+                    {msg.role === 'ai' ? <GaussBadge /> : 'ВЫ:'}
                   </div>
-                  <div>{msg.text}</div>
+                  <div>
+                    {msg.role === 'ai' ? renderAiRichText(msg.text, msg.id) : msg.text}
+                  </div>
                 </div>
               ))}
             </div>
@@ -816,7 +882,7 @@ export function GamesAiView({
                 type="text"
                 value={advisorPrompt}
                 onChange={(e) => setAdvisorPrompt(e.target.value)}
-                placeholder="Спросить ИИ-советника..."
+                placeholder="Спросить Гаусса..."
                 className="min-w-0 flex-1 border border-[#2E2E34] bg-[#141417] px-3 py-1.5 text-xs text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none"
               />
               <button
@@ -838,6 +904,7 @@ export function GamesAiView({
             <div className="flex items-center justify-between gap-2 border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#FB923C]" />
+                <GaussBadge />
                 <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#F4F4F5]">
                   ГЕНЕРАТОР ЧЕЛЛЕНДЖЕЙ
                 </h2>
@@ -885,8 +952,8 @@ export function GamesAiView({
             )}
 
             <div className="space-y-3 p-4">
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2">
                   <label className="mb-1 block font-mono text-[10px] uppercase text-[#A1A1AA]">
                     ИГРА:
                   </label>
@@ -956,8 +1023,8 @@ export function GamesAiView({
                     </p>
                     <button
                       type="button"
-                      disabled={busyAction === 'challenge-chat'}
-                      onClick={() => void handleSendChallengeToChat()}
+                      disabled={busyAction === 'recipient-action'}
+                      onClick={handleSendChallengeToChat}
                       className="mt-2.5 border border-[#84CC16] bg-[#18181B] px-2.5 py-1 font-mono text-[10px] font-bold text-[#84CC16] hover:bg-[#84CC16] hover:text-[#141417] disabled:opacity-50"
                     >
                       [ В ЧАТ ]
@@ -987,9 +1054,9 @@ export function GamesAiView({
                   type="button"
                   onClick={handleGenerateEvent}
                   disabled={busyAction === 'ai-event'}
-                  className="border border-[#2E2E34] bg-[#242429] px-2 py-1 font-mono text-[10px] font-bold text-[#84CC16] hover:border-[#84CC16]"
+                  className="border border-[#FACC15]/50 bg-[#FACC15]/10 px-2 py-1 font-mono text-[10px] font-bold text-[#FACC15] hover:border-[#FACC15] hover:bg-[#FACC15] hover:text-[#141417]"
                 >
-                  [ + ИИ-СОБЫТИЕ ]
+                  [ + СОБЫТИЕ ГАУССА ]
                 </button>
                 <button
                   type="button"
@@ -1163,21 +1230,29 @@ export function GamesAiView({
         </div>
       </div>
 
-      {inviteModalGame && (
+      {recipientPicker && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-md border border-[#2E2E34] bg-[#18181B] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
               <div className="min-w-0">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#FB923C]">
-                  КУДА ОТПРАВИТЬ ИНВАЙТ
+                  {recipientPicker.kind === 'ai_event'
+                    ? 'КУДА ОТПРАВИТЬ СОБЫТИЕ ГАУССА'
+                    : recipientPicker.kind === 'challenge'
+                      ? 'КУДА ОТПРАВИТЬ ЧЕЛЛЕНДЖ'
+                      : 'КУДА ОТПРАВИТЬ ИНВАЙТ'}
                 </div>
                 <div className="truncate font-mono text-xs font-bold text-[#F4F4F5]">
-                  «{inviteModalGame}»
+                  {recipientPicker.kind === 'ai_event'
+                    ? 'Новое событие от Гаусса и тайные миссии'
+                    : recipientPicker.kind === 'challenge'
+                      ? `«${recipientPicker.challenge.title}»`
+                      : `«${recipientPicker.gameTitle}»`}
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setInviteModalGame(null)}
+                onClick={() => setRecipientPicker(null)}
                 aria-label="Закрыть выбор получателя"
                 className="text-[#A1A1AA] hover:text-[#F4F4F5]"
               >
@@ -1205,13 +1280,9 @@ export function GamesAiView({
                           <button
                             key={room.id}
                             type="button"
-                            disabled={busyAction === `invite-${inviteModalGame}`}
+                            disabled={busyAction === 'recipient-action'}
                             onClick={() =>
-                              void sendGameInviteToRoom(
-                                room.id,
-                                inviteModalGame,
-                                label,
-                              )
+                              void handleSelectRecipient({ type: 'room', room })
                             }
                             className={`flex w-full items-center justify-between border px-3 py-2 text-left font-mono text-xs transition-colors ${
                               isActive
@@ -1238,7 +1309,7 @@ export function GamesAiView({
                 </div>
                 {friends.length === 0 ? (
                   <p className="border border-dashed border-[#2E2E34] p-2.5 font-mono text-xs text-[#71717A]">
-                    Нет друзей для личного приглашения
+                    Нет друзей для личной отправки
                   </p>
                 ) : (
                   <div className="space-y-1.5">
@@ -1246,9 +1317,9 @@ export function GamesAiView({
                       <button
                         key={friend.id}
                         type="button"
-                        disabled={busyAction === `invite-${inviteModalGame}`}
+                        disabled={busyAction === 'recipient-action'}
                         onClick={() =>
-                          void handleInviteToFriendDm(friend, inviteModalGame)
+                          void handleSelectRecipient({ type: 'friend', friend })
                         }
                         className="flex w-full items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2 text-left font-mono text-xs text-[#F4F4F5] transition-colors hover:border-[#FB923C]"
                       >
@@ -1272,11 +1343,28 @@ export function GamesAiView({
         isOpen={isBetModalOpen}
         onClose={() => setIsBetModalOpen(false)}
         profiles={profiles}
+        rooms={rooms}
+        friends={friends}
+        defaultRoomId={activeRoomId}
         currentUserId={currentUserId}
         userBalancePts={currentUserProfile?.pts_balance ?? 0}
-        onSubmit={async ({ opponentId, condition, amount }) => {
+        onSubmit={async ({
+          opponentId,
+          condition,
+          amount,
+          targetRoomId,
+          targetFriendId,
+        }) => {
+          let resolvedRoomId = targetRoomId;
+          if (!resolvedRoomId && targetFriendId) {
+            const dmRoom = await chatService.openOrCreateDm(
+              currentUserId,
+              targetFriendId,
+            );
+            resolvedRoomId = dmRoom.id;
+          }
           const created = await gamesAiService.createBet(
-            activeRoomId,
+            resolvedRoomId,
             opponentId,
             condition,
             amount,

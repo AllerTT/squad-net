@@ -52,10 +52,10 @@ export function PlayerBar({
   return (
     <footer
       aria-label="Аудиоплеер"
-      className="h-[78px] shrink-0 bg-[#18181B] border-t border-[#2E2E34] px-4 flex items-center justify-between gap-4 select-none"
+      className="min-h-[78px] shrink-0 bg-[#18181B] border-t border-[#2E2E34] px-3 lg:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-4 select-none"
     >
       {/* Track Info */}
-      <div className="flex items-center gap-3 min-w-[210px] max-w-[260px]">
+      <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 w-48 lg:w-auto lg:min-w-[200px] lg:max-w-[260px]">
         <div className="w-12 h-12 shrink-0 rounded bg-[#242429] border border-[#2E2E34] overflow-hidden flex items-center justify-center">
           {track?.cover_url ? (
             <img
@@ -89,7 +89,7 @@ export function PlayerBar({
       </div>
 
       {/* Transport Controls */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
         <button
           type="button"
           onClick={onPrev}
@@ -146,7 +146,7 @@ export function PlayerBar({
       </div>
 
       {/* Winamp Waveform & Seek */}
-      <div className="flex-1 max-w-[420px] flex flex-col gap-1.5">
+      <div className="flex-1 min-w-[180px] max-w-[420px] flex flex-col gap-1.5">
         <div className="h-6 flex items-end gap-[3px] px-1">
           {WAVEFORM_BARS.map((height, idx) => {
             const barPos = (idx + 1) / WAVEFORM_BARS.length;
@@ -187,8 +187,8 @@ export function PlayerBar({
       </div>
 
       {/* Volume & Save */}
-      <div className="flex items-center gap-4">
-        <div className="flex flex-col gap-1 w-[132px]">
+      <div className="flex items-center gap-2 lg:gap-4 shrink-0 min-w-0">
+        <div className="flex flex-col gap-1 w-[104px] lg:w-[132px]">
           <div className="flex items-center justify-between font-mono text-[10px]">
             <button
               type="button"
@@ -220,7 +220,7 @@ export function PlayerBar({
           type="button"
           onClick={onSaveTrack}
           disabled={!track}
-          className="h-9 px-3 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] hover:text-[#84CC16] disabled:opacity-40 font-mono text-[11px] font-medium text-[#F4F4F5] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          className="h-8 lg:h-9 px-2 lg:px-3 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] hover:text-[#84CC16] disabled:opacity-40 font-mono text-[10px] lg:text-[11px] font-medium text-[#F4F4F5] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
         >
           <BookmarkPlus className="w-3.5 h-3.5" />
           <span>[ СОХРАНИТЬ К СЕБЕ ]</span>

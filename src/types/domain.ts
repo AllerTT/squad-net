@@ -7,6 +7,7 @@ export interface Profile {
   avatar_url: string | null;
   status: UserStatus;
   custom_status: string | null;
+  playing_game?: string | null;
   bio: string | null;
   pts_balance: number;
   points_balance?: number;
@@ -53,6 +54,8 @@ export interface Room {
   type: RoomType;
   created_by: string | null;
   avatar_url: string | null;
+  gauss_auto_enabled?: boolean;
+  gauss_last_auto_at?: string | null;
   created_at: string;
 }
 

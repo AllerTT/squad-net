@@ -5,24 +5,44 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent,
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
 import {
+  Bot,
   Check,
   Copy,
+  Crown,
+  ExternalLink,
   Gamepad2,
+  HeadphoneOff,
+  Headphones,
   ImagePlus,
+  LogOut,
   Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
   Send,
   ShoppingBag,
   Smile,
   Sparkles,
   Square,
+  Trash2,
+  UserMinus,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
+import { getAppConfig } from '../../lib/appConfig';
+import {
+  canTriggerGaussAuto,
+  pickGaussAutoPayload,
+  pickRandomGaussIntervalMs,
+} from '../../lib/gaussAutoEvents';
+import { openScreenPopoutWindow } from '../../lib/screenPopout';
 import {
   ATTACK_CATALOG,
   canTriggerAttack,
@@ -31,7 +51,11 @@ import {
   type ChatAttackId,
 } from '../../lib/chatAttacks';
 import { createMediaExpiresAt } from '../../lib/imageCompression';
-import { isAudioFile, isImageOrGifFile } from '../../lib/linkify';
+import {
+  extractImageFromClipboardData,
+  isAudioFile,
+  isImageOrGifFile,
+} from '../../lib/linkify';
 import {
   doesMessageMentionUser,
   filterMentionSuggestions,
@@ -40,6 +64,11 @@ import {
 } from '../../lib/mentions';
 import { triggerSquadNotification } from '../../lib/notificationSounds';
 import { playSoundEvent } from '../../lib/soundSystem';
+import {
+  useVoiceChannel,
+  type UseVoiceChannelResult,
+  type VoiceInvitePayload,
+} from '../../hooks/useVoiceChannel';
 import { chatService } from '../../services/chatService';
 import { economyService } from '../../services/economyService';
 import { friendsService } from '../../services/friendsService';
@@ -71,6 +100,7 @@ import { MessageFeed } from './MessageFeed';
 import { QuickMemeMaker } from './QuickMemeMaker';
 import { RoomEffectsOverlay } from './RoomEffectsOverlay';
 import { RoomList } from './RoomList';
+import { VoiceAudioSink, VoiceChannelPanel } from './VoiceChannelPanel';
 
 export interface ChatsViewProps {
   currentUser: Profile;
@@ -78,6 +108,14 @@ export interface ChatsViewProps {
   streamerMode?: boolean;
   disabledEffectIds?: string[];
   purchasesRefreshKey?: number;
+  openAddFriendKey?: number;
+  friendsRefreshKey?: number;
+  voice?: UseVoiceChannelResult;
+  openVoicePanelKey?: number;
+  requestedActiveRoomId?: string | null;
+  onRequestedRoomHandled?: () => void;
+  onIncomingVoiceInvite?: (invite: VoiceInvitePayload) => void;
+  onPendingRequestsChange?: (requests: Friendship[]) => void;
   onBalanceChange?: (newBalance: number) => void;
   onPurchaseSync?: () => void;
   onToggleEffectDisabled?: (purchaseId: string) => void;
@@ -96,6 +134,14 @@ export function ChatsView({
   streamerMode = false,
   disabledEffectIds = [],
   purchasesRefreshKey = 0,
+  openAddFriendKey = 0,
+  friendsRefreshKey = 0,
+  voice: voiceProp,
+  openVoicePanelKey = 0,
+  requestedActiveRoomId = null,
+  onRequestedRoomHandled,
+  onIncomingVoiceInvite,
+  onPendingRequestsChange,
   onBalanceChange,
   onPurchaseSync,
   onToggleEffectDisabled,
@@ -113,6 +159,8 @@ export function ChatsView({
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageWithMeta[]>([]);
   const [stickersAndMemes, setStickersAndMemes] = useState<StickerOrMeme[]>([]);
+  const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
+  const gaussNextIntervalRef = useRef<number>(pickRandomGaussIntervalMs());
 
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<MessageWithMeta | null>(null);
@@ -125,7 +173,45 @@ export function ChatsView({
   const [isShopOpen, setIsShopOpen] = useState(false);
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false);
+  const [isMembersPopoverOpen, setIsMembersPopoverOpen] = useState(false);
+  const [isVoicePanelOpen, setIsVoicePanelOpen] = useState(false);
+  const [voicePanelRoomId, setVoicePanelRoomId] = useState<string | null>(null);
+  const membersPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const fallbackVoice = useVoiceChannel({
+    userId: voiceProp ? '' : currentUser.id,
+    handle: currentUser.handle,
+    displayName: currentUser.display_name,
+    avatarUrl: currentUser.avatar_url ?? null,
+  });
+  const voice = voiceProp ?? fallbackVoice;
+
+  useEffect(() => {
+    if (openVoicePanelKey > 0) {
+      if (voice.activeVoiceRoomId) {
+        setVoicePanelRoomId(voice.activeVoiceRoomId);
+      }
+      setIsVoicePanelOpen(true);
+    }
+  }, [openVoicePanelKey, voice.activeVoiceRoomId]);
+
+  useEffect(() => {
+    if (!requestedActiveRoomId) return;
+    setActiveRoomId(requestedActiveRoomId);
+    setVoicePanelRoomId(requestedActiveRoomId);
+    onRequestedRoomHandled?.();
+  }, [onRequestedRoomHandled, requestedActiveRoomId]);
   const [selectedProfileUser, setSelectedProfileUser] = useState<Profile | null>(null);
+
+  const [pendingAttachment, setPendingAttachment] = useState<{
+    kind: 'voice' | 'image' | 'audio';
+    blobOrFile: Blob | File;
+    previewUrl: string;
+    fileName: string;
+    durationSec?: number;
+  } | null>(null);
+  const [isSendingAttachment, setIsSendingAttachment] = useState(false);
+  const pendingAttachmentUrlRef = useRef<string | null>(null);
 
   const [roomPurchases, setRoomPurchases] = useState<UserPurchase[]>([]);
   const [roomEffects, setRoomEffects] = useState<RoomEffect[]>([]);
@@ -171,7 +257,7 @@ export function ChatsView({
 
   const notifyForIncomingMessage = useCallback(
     (msg: MessageWithMeta, room: RoomWithMeta | null | undefined) => {
-      if (msg.sender_id === currentUser.id) return;
+      if (!msg.sender_id || msg.sender_id === currentUser.id) return;
 
       const isDm = room?.type === 'dm';
       const isGameInvite = msg.metadata?.kind === 'game_invite';
@@ -210,6 +296,30 @@ export function ChatsView({
     [currentUser.handle, currentUser.id],
   );
 
+  const maybeTriggerVoiceInviteAlert = useCallback(
+    (msg: MessageWithMeta, room: RoomWithMeta | null | undefined) => {
+      if (!msg.sender_id || msg.sender_id === currentUser.id) return;
+      if (
+        msg.metadata?.kind === 'voice_invite' &&
+        msg.metadata?.target_user_id === currentUser.id &&
+        typeof msg.metadata?.room_id === 'string'
+      ) {
+        const sender =
+          msg.sender ??
+          room?.members.find((m) => m.user_id === msg.sender_id)?.profile ??
+          null;
+        onIncomingVoiceInvite?.({
+          roomId: msg.metadata.room_id,
+          fromUserId: msg.sender_id,
+          fromHandle: sender?.handle ?? 'оператор',
+          fromDisplayName: sender?.display_name ?? 'Оператор',
+          toUserId: currentUser.id,
+        });
+      }
+    },
+    [currentUser.id, onIncomingVoiceInvite],
+  );
+
   useEffect(() => {
     setPtsBalance(currentUser.pts_balance);
   }, [currentUser.pts_balance]);
@@ -233,7 +343,11 @@ export function ChatsView({
       setStickersAndMemes(media);
 
       if (roomList.length > 0) {
-        setActiveRoomId((prev) => prev ?? roomList[0].id);
+        setActiveRoomId((prev) =>
+          prev && roomList.some((r) => r.id === prev) ? prev : roomList[0].id,
+        );
+      } else {
+        setActiveRoomId(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось загрузить чаты');
@@ -243,6 +357,150 @@ export function ChatsView({
   useEffect(() => {
     void loadInitialData();
   }, [loadInitialData]);
+
+  // Sync Always-On-Top Electron Game Overlay while in voice
+  useEffect(() => {
+    const api = window.squadElectron;
+    if (!api?.updateOverlay || !api?.hideOverlay) return;
+
+    if (!voice.isConnected || !voice.activeVoiceRoomId) {
+      void api.hideOverlay();
+      return;
+    }
+
+    const cfg = getAppConfig();
+    if (!cfg.overlayEnabled) {
+      void api.hideOverlay();
+      return;
+    }
+
+    const vr = rooms.find((r) => r.id === voice.activeVoiceRoomId);
+    const roomName = vr?.name || 'ВОЙС';
+    void api.updateOverlay({
+      roomName,
+      members: voice.participants.map((p) => ({
+        userId: p.userId,
+        handle: streamerMode ? '***' : p.handle,
+        avatarUrl: p.avatarUrl ?? null,
+        isSpeaking: p.isSpeaking,
+        isMuted: p.isMuted,
+        isDeafened: p.isDeafened,
+        isScreenSharing: p.isScreenSharing,
+      })),
+      config: {
+        enabled: cfg.overlayEnabled,
+        opacity: cfg.overlayOpacity,
+        style: cfg.overlayStyle,
+        showAvatars: cfg.overlayShowAvatars,
+        showEffects: cfg.overlayShowEffects,
+      },
+    });
+  }, [voice.isConnected, voice.activeVoiceRoomId, voice.participants, rooms, streamerMode]);
+
+  // Gauss Auto-Events & Polls scheduler (runs every 60s, triggers every 5-10 min if >= 2 members online)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      for (const room of rooms) {
+        if (!canTriggerGaussAuto(room, Date.now(), gaussNextIntervalRef.current)) {
+          continue;
+        }
+        const onlineMembers = room.members
+          .filter((m) => {
+            const st = m.profile?.status ?? 'offline';
+            return st !== 'offline' && st !== 'invisible';
+          })
+          .sort((a, b) => a.user_id.localeCompare(b.user_id));
+
+        const designatedTriggerId =
+          room.created_by && onlineMembers.some((m) => m.user_id === room.created_by)
+            ? room.created_by
+            : onlineMembers[0]?.user_id;
+
+        if (designatedTriggerId !== currentUser.id) {
+          continue;
+        }
+
+        gaussNextIntervalRef.current = pickRandomGaussIntervalMs();
+        const payload = pickGaussAutoPayload();
+        const nowIso = new Date().toISOString();
+
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === room.id ? { ...r, gauss_last_auto_at: nowIso } : r,
+          ),
+        );
+
+        void chatService.touchRoomGaussLastAuto(room.id);
+        if (payload.kind === 'gauss_poll') {
+          void chatService.sendMessage({
+            roomId: room.id,
+            senderId: currentUser.id,
+            content: `[ОПРОС ГАУССА] ${payload.question}`,
+            messageType: 'system',
+            metadata: {
+              kind: 'gauss_poll',
+              question: payload.question,
+              options: payload.options,
+              effect: payload.effect ?? 'neon',
+            },
+          });
+        } else {
+          void chatService.sendMessage({
+            roomId: room.id,
+            senderId: currentUser.id,
+            content: `[СОБЫТИЕ ГАУССА] ${payload.title}`,
+            messageType: 'system',
+            metadata: {
+              kind: 'ai_event',
+              title: payload.title,
+              description: payload.description,
+              effect: payload.effect,
+            },
+          });
+        }
+      }
+    }, 60_000);
+
+    return () => clearInterval(timer);
+  }, [rooms, currentUser.id]);
+
+  useEffect(() => {
+    if (openAddFriendKey > 0) {
+      setIsAddFriendOpen(true);
+    }
+  }, [openAddFriendKey]);
+
+  useEffect(() => {
+    if (friendsRefreshKey > 0) {
+      void loadInitialData();
+    }
+  }, [friendsRefreshKey, loadInitialData]);
+
+  useEffect(() => {
+    onPendingRequestsChange?.(
+      pendingFriendships.filter((f) => f.addressee_id === currentUser.id),
+    );
+  }, [pendingFriendships, currentUser.id, onPendingRequestsChange]);
+
+  useEffect(() => {
+    if (!isMembersPopoverOpen) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (membersPopoverRef.current && !membersPopoverRef.current.contains(e.target as Node)) {
+        setIsMembersPopoverOpen(false);
+      }
+    };
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMembersPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMembersPopoverOpen]);
 
   useEffect(() => {
     const total = rooms.reduce((sum, r) => sum + r.unread_count, 0);
@@ -307,6 +565,7 @@ export function ChatsView({
           playSoundEvent('receive');
         }
         notifyForIncomingMessage(msg, currentRoom);
+        maybeTriggerVoiceInviteAlert(msg, currentRoom);
         void chatService.markRoomRead(activeRoomId, currentUser.id);
       },
       onMessageUpdate: (updated) => {
@@ -364,7 +623,7 @@ export function ChatsView({
       typingTimers.clear();
       setTypingUsers({});
     };
-  }, [activeRoomId, currentUser.id, loadMessages, notifyForIncomingMessage, triggerVisualOrAudioAttack]);
+  }, [activeRoomId, currentUser.id, loadMessages, maybeTriggerVoiceInviteAlert, notifyForIncomingMessage, triggerVisualOrAudioAttack]);
 
   // Background notifications for messages in non-active rooms & incoming friend requests
   useEffect(() => {
@@ -396,23 +655,54 @@ export function ChatsView({
 
           const senderProfile =
             targetRoom.members.find((m) => m.user_id === raw.sender_id)?.profile ?? null;
-          notifyForIncomingMessage({ ...raw, sender: senderProfile }, targetRoom);
+          const hydratedMsg = { ...raw, sender: senderProfile };
+          notifyForIncomingMessage(hydratedMsg, targetRoom);
+          maybeTriggerVoiceInviteAlert(hydratedMsg, targetRoom);
         },
       )
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: '*',
           schema: 'public',
           table: 'friendships',
-          filter: `addressee_id=eq.${currentUser.id}`,
+        },
+        (payload) => {
+          if (
+            payload.eventType === 'INSERT' &&
+            (payload.new as { addressee_id?: string } | null)?.addressee_id === currentUser.id
+          ) {
+            triggerSquadNotification({
+              title: 'Заявка в друзья',
+              body: 'Новый игрок хочет добавить вас в друзья',
+            });
+          }
+          void loadInitialData();
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'room_members',
         },
         () => {
-          triggerSquadNotification({
-            title: 'Заявка в друзья',
-            body: 'Новый игрок хочет добавить вас в друзья',
-          });
-          void loadInitialData();
+          void chatService
+            .listRooms(currentUser.id)
+            .then((roomList) => {
+              setRooms(roomList);
+              setActiveRoomId((prev) => {
+                if (prev && !roomList.some((r) => r.id === prev)) {
+                  if (voice.activeVoiceRoomId === prev) {
+                    void voice.leaveVoice();
+                  }
+                  return roomList[0]?.id ?? null;
+                }
+                return prev ?? roomList[0]?.id ?? null;
+              });
+            })
+            .catch(() => {});
         },
       )
       .subscribe();
@@ -608,7 +898,12 @@ export function ChatsView({
 
   const handleSendText = async (e: FormEvent) => {
     e.preventDefault();
-    if (!activeRoomId || !draft.trim()) return;
+    if (!activeRoomId) return;
+    if (pendingAttachment) {
+      await handleSendPendingAttachment();
+      return;
+    }
+    if (!draft.trim()) return;
     if (kickStunPenalty || ductTapePenalty || stickerMutePenalty) {
       setError('Сейчас отправка текстовых сообщений ограничена эффектом подкола');
       return;
@@ -791,7 +1086,45 @@ export function ChatsView({
     setStickersAndMemes(media);
   };
 
-  const uploadAndSendMediaFile = async (file: File) => {
+  const clearPendingAttachment = useCallback(() => {
+    if (pendingAttachmentUrlRef.current) {
+      URL.revokeObjectURL(pendingAttachmentUrlRef.current);
+      pendingAttachmentUrlRef.current = null;
+    }
+    setPendingAttachment(null);
+  }, []);
+
+  const stagePendingAttachment = useCallback(
+    (next: {
+      kind: 'voice' | 'image' | 'audio';
+      blobOrFile: Blob | File;
+      fileName: string;
+      durationSec?: number;
+    }) => {
+      if (pendingAttachmentUrlRef.current) {
+        URL.revokeObjectURL(pendingAttachmentUrlRef.current);
+        pendingAttachmentUrlRef.current = null;
+      }
+      const previewUrl = URL.createObjectURL(next.blobOrFile);
+      pendingAttachmentUrlRef.current = previewUrl;
+      setPendingAttachment({
+        ...next,
+        previewUrl,
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (pendingAttachmentUrlRef.current) {
+        URL.revokeObjectURL(pendingAttachmentUrlRef.current);
+        pendingAttachmentUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const stageMediaFile = (file: File) => {
     if (!activeRoomId) return;
     if (kickStunPenalty || ductTapePenalty) {
       setError('Вы временно оглушены и не можете отправлять сообщения');
@@ -809,53 +1142,99 @@ export function ChatsView({
       return;
     }
 
+    setError(null);
+    stagePendingAttachment({
+      kind: isAudio ? 'audio' : 'image',
+      blobOrFile: file,
+      fileName: file.name || (isAudio ? 'audio.webm' : 'image.png'),
+    });
+  };
+
+  const handleSendPendingAttachment = async () => {
+    if (!activeRoomId || !pendingAttachment || isSendingAttachment) return;
+    if (kickStunPenalty || ductTapePenalty) {
+      setError('Вы временно оглушены и не можете отправлять сообщения');
+      return;
+    }
+    if (stickerMutePenalty) {
+      setError('Стикер-мут активен: можно отправлять только стикеры и мемы');
+      return;
+    }
+
+    setIsSendingAttachment(true);
+    setError(null);
+    const caption = draft.trim() || null;
+
     try {
-      if (isAudio) {
-        const audioUrl = await memeService.uploadAudioFile(file, { temp: true });
+      if (pendingAttachment.kind === 'voice' || pendingAttachment.kind === 'audio') {
+        const audioUrl = await memeService.uploadAudioFile(pendingAttachment.blobOrFile, {
+          temp: true,
+          prefix: pendingAttachment.kind === 'voice' ? 'voice' : 'audio',
+        });
         const created = await chatService.sendMessage({
           roomId: activeRoomId,
           senderId: currentUser.id,
-          content: null,
+          content: caption,
           messageType: 'audio',
           attachmentUrl: audioUrl,
+          replyToId: replyTo?.id ?? null,
           metadata: {
-            kind: 'audio',
-            file_name: file.name,
+            kind: pendingAttachment.kind,
+            file_name: pendingAttachment.fileName,
+            ...(typeof pendingAttachment.durationSec === 'number'
+              ? { duration_sec: pendingAttachment.durationSec }
+              : {}),
             expires_at: createMediaExpiresAt(24),
           },
         });
         setMessages((prev) =>
           prev.some((m) => m.id === created.id) ? prev : [...prev, created],
         );
-        return;
+      } else {
+        const fileObj = pendingAttachment.blobOrFile;
+        const lowerName = pendingAttachment.fileName.toLowerCase();
+        const isGif = fileObj.type === 'image/gif' || lowerName.endsWith('.gif');
+        const imageUrl = await memeService.uploadImageOnly(fileObj, 'chat', { temp: true });
+        const created = await chatService.sendMessage({
+          roomId: activeRoomId,
+          senderId: currentUser.id,
+          content: caption,
+          messageType: 'image',
+          attachmentUrl: imageUrl,
+          replyToId: replyTo?.id ?? null,
+          metadata: {
+            expires_at: createMediaExpiresAt(24),
+            ...(isGif ? { is_gif: true } : {}),
+          },
+        });
+        setMessages((prev) =>
+          prev.some((m) => m.id === created.id) ? prev : [...prev, created],
+        );
       }
-
-      const imageUrl = await memeService.uploadImageOnly(file, 'chat', { temp: true });
-      const isGif = file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
-      const created = await chatService.sendMessage({
-        roomId: activeRoomId,
-        senderId: currentUser.id,
-        content: null,
-        messageType: 'image',
-        attachmentUrl: imageUrl,
-        metadata: {
-          expires_at: createMediaExpiresAt(24),
-          ...(isGif ? { is_gif: true } : {}),
-        },
-      });
-      setMessages((prev) =>
-        prev.some((m) => m.id === created.id) ? prev : [...prev, created],
-      );
+      playSoundEvent('send');
+      if (caption) setDraft('');
+      setReplyTo(null);
+      clearPendingAttachment();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось загрузить файл');
+      setError(err instanceof Error ? err.message : 'Не удалось отправить вложение');
+    } finally {
+      setIsSendingAttachment(false);
     }
   };
 
-  const handleUploadImage = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleComposerPaste = (e: ClipboardEvent<HTMLElement>) => {
+    if (!activeRoomId) return;
+    const pastedImage = extractImageFromClipboardData(e.clipboardData);
+    if (!pastedImage) return;
+    e.preventDefault();
+    stageMediaFile(pastedImage);
+  };
+
+  const handleUploadImage = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      await uploadAndSendMediaFile(file);
+      stageMediaFile(file);
     } finally {
       e.target.value = '';
     }
@@ -884,14 +1263,14 @@ export function ChatsView({
     }
   };
 
-  const handleDrop = async (e: DragEvent<HTMLElement>) => {
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     dragCounterRef.current = 0;
     setIsDragOver(false);
     if (!activeRoomId) return;
     const files = Array.from(e.dataTransfer?.files ?? []);
-    for (const file of files) {
-      await uploadAndSendMediaFile(file);
+    if (files.length > 0) {
+      stageMediaFile(files[0]);
     }
   };
 
@@ -952,7 +1331,6 @@ export function ChatsView({
         : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
 
-      const targetRoomId = activeRoomId;
       voiceStartMsRef.current = Date.now();
       setVoiceElapsedSec(0);
       setIsRecordingVoice(true);
@@ -977,33 +1355,12 @@ export function ChatsView({
         if (chunks.length === 0) return;
 
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-        void (async () => {
-          try {
-            const audioUrl = await memeService.uploadAudioFile(blob, {
-              temp: true,
-              prefix: 'voice',
-            });
-            const created = await chatService.sendMessage({
-              roomId: targetRoomId,
-              senderId: currentUser.id,
-              content: null,
-              messageType: 'audio',
-              attachmentUrl: audioUrl,
-              metadata: {
-                kind: 'voice',
-                duration_sec: durationSec,
-                expires_at: createMediaExpiresAt(24),
-              },
-            });
-            setMessages((prev) =>
-              prev.some((m) => m.id === created.id) ? prev : [...prev, created],
-            );
-          } catch (err) {
-            setError(
-              err instanceof Error ? err.message : 'Не удалось отправить голосовое сообщение',
-            );
-          }
-        })();
+        stagePendingAttachment({
+          kind: 'voice',
+          blobOrFile: blob,
+          fileName: 'Голосовое сообщение',
+          durationSec,
+        });
       };
 
       recorder.start();
@@ -1220,6 +1577,136 @@ export function ChatsView({
     setTimeout(() => setCopiedRoomCode(false), 1800);
   };
 
+  const handleKickMember = async (targetUserId: string, targetHandle: string) => {
+    if (!activeRoom || activeRoom.type !== 'group') return;
+    setError(null);
+    try {
+      await chatService.kickRoomMember(activeRoom.id, targetUserId);
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.id === activeRoom.id
+            ? { ...r, members: r.members.filter((m) => m.user_id !== targetUserId) }
+            : r,
+        ),
+      );
+      await chatService.sendMessage({
+        roomId: activeRoom.id,
+        senderId: currentUser.id,
+        content: `${targetHandle} исключён из канала`,
+        messageType: 'system',
+        metadata: { kind: 'member_kicked', target_user_id: targetUserId },
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось исключить участника');
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    if (!activeRoom || activeRoom.type !== 'group') return;
+    setError(null);
+    const leavingRoomId = activeRoom.id;
+    try {
+      if (voice.activeVoiceRoomId === leavingRoomId) {
+        await voice.leaveVoice();
+      }
+      await chatService.leaveRoom(leavingRoomId, currentUser.id);
+      setIsMembersPopoverOpen(false);
+      setRooms((prev) => {
+        const next = prev.filter((r) => r.id !== leavingRoomId);
+        setActiveRoomId((curr) => (curr === leavingRoomId ? (next[0]?.id ?? null) : curr));
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось выйти из канала');
+    }
+  };
+
+  const handleTransferOwnership = async (targetUserId: string, targetHandle: string) => {
+    if (!activeRoom || activeRoom.type !== 'group') return;
+    setError(null);
+    try {
+      await chatService.transferRoomOwnership(activeRoom.id, targetUserId);
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.id === activeRoom.id
+            ? {
+                ...r,
+                created_by: targetUserId,
+                members: r.members.map((m) => ({
+                  ...m,
+                  role:
+                    m.user_id === targetUserId
+                      ? 'owner'
+                      : m.user_id === currentUser.id
+                        ? 'member'
+                        : m.role,
+                })),
+              }
+            : r,
+        ),
+      );
+      await chatService.sendMessage({
+        roomId: activeRoom.id,
+        senderId: currentUser.id,
+        content: `Права владельца канала переданы ${targetHandle}`,
+        messageType: 'system',
+        metadata: { kind: 'ownership_transferred', new_owner_id: targetUserId },
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось передать права владельца');
+    }
+  };
+
+  const handleDeleteRoom = async () => {
+    if (!activeRoom || activeRoom.type !== 'group') return;
+    const roomId = activeRoom.id;
+    if (confirmDeleteRoomId !== roomId) {
+      setConfirmDeleteRoomId(roomId);
+      return;
+    }
+    setError(null);
+    try {
+      if (voice.activeVoiceRoomId === roomId) {
+        await voice.leaveVoice();
+      }
+      await chatService.deleteRoom(roomId);
+      setConfirmDeleteRoomId(null);
+      setIsMembersPopoverOpen(false);
+      setRooms((prev) => {
+        const next = prev.filter((r) => r.id !== roomId);
+        setActiveRoomId((curr) => (curr === roomId ? (next[0]?.id ?? null) : curr));
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось удалить канал');
+    }
+  };
+
+  const handleToggleGaussAuto = async () => {
+    if (!activeRoom || activeRoom.type !== 'group') return;
+    const nextEnabled = !activeRoom.gauss_auto_enabled;
+    setError(null);
+    try {
+      await chatService.setRoomGaussAuto(activeRoom.id, nextEnabled);
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.id === activeRoom.id ? { ...r, gauss_auto_enabled: nextEnabled } : r,
+        ),
+      );
+      await chatService.sendMessage({
+        roomId: activeRoom.id,
+        senderId: currentUser.id,
+        content: nextEnabled
+          ? 'Гаусс-режим включён: каждые 5–10 минут при 2+ игроках в сети будут приходить опросы и приколы!'
+          : 'Гаусс-режим в канале отключён.',
+        messageType: 'system',
+        metadata: { kind: 'gauss_toggle', enabled: nextEnabled },
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось изменить настройку Гаусса');
+    }
+  };
+
   const typingList = Object.values(typingUsers);
   const onlineCount =
     activeRoom?.members.filter(
@@ -1254,7 +1741,8 @@ export function ChatsView({
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
-        onDrop={(e) => void handleDrop(e)}
+        onDrop={handleDrop}
+        onPaste={handleComposerPaste}
         className="relative flex min-w-0 flex-1 flex-col"
       >
         {isDragOver && activeRoomId && (
@@ -1268,7 +1756,7 @@ export function ChatsView({
           </div>
         )}
         {/* Room Header */}
-        <header className="flex items-center justify-between border-b border-[#2E2E34] bg-[#18181B] px-4 py-2.5">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2E2E34] bg-[#18181B] px-3 lg:px-4 py-2.5">
           <div className="min-w-0">
             <h2 className="truncate font-mono text-sm font-bold text-[#F4F4F5]">
               {activeRoomTitle}
@@ -1279,7 +1767,7 @@ export function ChatsView({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 lg:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsShopOpen(true)}
@@ -1312,6 +1800,226 @@ export function ChatsView({
 
             {activeRoom && (
               <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoicePanelRoomId(activeRoom.id);
+                    setIsVoicePanelOpen(true);
+                  }}
+                  title="Открыть голосовой чат комнаты"
+                  className={`flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                    voice.isConnected && voice.activeVoiceRoomId === activeRoom.id
+                      ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                      : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]'
+                  }`}
+                >
+                  {voice.isConnected &&
+                  voice.activeVoiceRoomId === activeRoom.id &&
+                  voice.participants.length > 0 ? (
+                    <>
+                      <span className="h-2 w-2 rounded-full bg-[#84CC16] animate-pulse" />
+                      [ ВОЙС ЧАТ ({voice.participants.length}) ]
+                    </>
+                  ) : (
+                    <>
+                      <PhoneCall className="h-3.5 w-3.5" />
+                      [ ВОЙС ЧАТ ]
+                    </>
+                  )}
+                </button>
+
+                <div ref={membersPopoverRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsMembersPopoverOpen((prev) => !prev)}
+                    title="Список участников комнаты"
+                    className={`flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] transition-colors ${
+                      isMembersPopoverOpen
+                        ? 'border-[#84CC16] bg-[#242429] text-[#84CC16]'
+                        : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:border-[#84CC16] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    [ УЧАСТНИКИ ({activeRoom.members.length}) ]
+                  </button>
+
+                  {isMembersPopoverOpen && (
+                    <div className="absolute right-0 top-full z-30 mt-1.5 w-72 border border-[#2E2E34] bg-[#1E1E22] p-2 shadow-2xl">
+                      <div className="mb-1.5 flex items-center justify-between border-b border-[#2E2E34] pb-1 font-mono text-[10px] font-bold tracking-wider text-[#A1A1AA]">
+                        <span>[ УЧАСТНИКИ ({activeRoom.members.length}) ]</span>
+                        <button
+                          type="button"
+                          onClick={() => setIsMembersPopoverOpen(false)}
+                          className="text-[#71717A] hover:text-[#F4F4F5]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="max-h-60 space-y-1 overflow-y-auto">
+                        {activeRoom.members.map((member) => {
+                          const prof = member.profile;
+                          const handle = streamerMode
+                            ? '@***'
+                            : prof?.handle
+                              ? `@${prof.handle.toUpperCase()}`
+                              : '@ОПЕРАТОР';
+                          const status = prof?.status ?? 'offline';
+                          const dotClass =
+                            status === 'online'
+                              ? 'bg-[#84CC16]'
+                              : status === 'playing'
+                                ? 'bg-[#FB923C]'
+                                : status === 'away'
+                                  ? 'bg-[#FACC15]'
+                                  : status === 'dnd'
+                                    ? 'bg-red-500'
+                                    : 'bg-[#71717A]';
+                          const statusText =
+                            status === 'online'
+                              ? 'В СЕТИ'
+                              : status === 'playing'
+                                ? prof?.playing_game
+                                  ? `ИГРАЕТ В ${prof.playing_game}`
+                                  : 'В ИГРЕ'
+                                : status === 'away'
+                                  ? 'ОТОШЁЛ'
+                                  : status === 'dnd'
+                                    ? 'НЕ БЕСПОКОИТЬ'
+                                    : 'НЕ В СЕТИ';
+                          const isRoomOwner =
+                            activeRoom.type === 'group' &&
+                            (activeRoom.created_by === currentUser.id ||
+                              activeRoom.members.some(
+                                (m) => m.user_id === currentUser.id && m.role === 'owner',
+                              ));
+                          const isCreator =
+                            isRoomOwner ||
+                            (activeRoom.type === 'group' &&
+                              activeRoom.members.some(
+                                (m) => m.user_id === currentUser.id && m.role === 'admin',
+                              ));
+                          const canKick =
+                            isCreator &&
+                            member.user_id !== currentUser.id &&
+                            member.user_id !== activeRoom.created_by;
+                          const canTransfer =
+                            isRoomOwner && member.user_id !== currentUser.id;
+                          return (
+                            <div key={member.user_id} className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={!prof}
+                                onClick={() => {
+                                  if (prof) {
+                                    setSelectedProfileUser(prof);
+                                    setIsMembersPopoverOpen(false);
+                                  }
+                                }}
+                                className="flex min-w-0 flex-1 items-center justify-between gap-2 border border-[#2E2E34] bg-[#242429] px-2.5 py-1.5 text-left transition-colors hover:border-[#84CC16] disabled:opacity-60"
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center border border-[#2E2E34] bg-[#18181B] font-mono text-[10px] font-bold text-[#84CC16]">
+                                    {prof?.avatar_url ? (
+                                      <img
+                                        src={prof.avatar_url}
+                                        alt={handle}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      handle.slice(1, 3)
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="truncate font-mono text-xs font-bold text-[#F4F4F5]">
+                                      {handle}
+                                    </div>
+                                    <div className="flex items-center gap-1 font-mono text-[10px] text-[#A1A1AA]">
+                                      <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+                                      {statusText}
+                                    </div>
+                                  </div>
+                                </div>
+                              </button>
+                              {canTransfer && (
+                                <button
+                                  type="button"
+                                  title={`Передать права владельца ${handle}`}
+                                  onClick={() => void handleTransferOwnership(member.user_id, handle)}
+                                  className="flex h-[42px] shrink-0 items-center justify-center border border-[#FACC15]/40 bg-[#FACC15]/10 px-2 font-mono text-[10px] font-bold text-[#FACC15] transition-colors hover:bg-[#FACC15] hover:text-[#141417]"
+                                >
+                                  <Crown className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {canKick && (
+                                <button
+                                  type="button"
+                                  title={`Исключить ${handle}`}
+                                  onClick={() => void handleKickMember(member.user_id, handle)}
+                                  className="flex h-[42px] shrink-0 items-center justify-center border border-red-500/40 bg-red-500/10 px-2 font-mono text-[10px] font-bold text-red-400 transition-colors hover:bg-red-500 hover:text-[#141417]"
+                                >
+                                  <UserMinus className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {activeRoom.type === 'group' && (() => {
+                        const isOwner =
+                          activeRoom.created_by === currentUser.id ||
+                          activeRoom.members.some(
+                            (m) => m.user_id === currentUser.id && m.role === 'owner',
+                          );
+                        const isAdminOrOwner =
+                          isOwner ||
+                          activeRoom.members.some(
+                            (m) => m.user_id === currentUser.id && m.role === 'admin',
+                          );
+                        return (
+                          <div className="mt-2 space-y-1.5 border-t border-[#2E2E34] pt-2">
+                            {isAdminOrOwner && (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleGaussAuto()}
+                                className={`flex w-full items-center justify-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                                  activeRoom.gauss_auto_enabled
+                                    ? 'border-[#FACC15] bg-[#FACC15]/20 text-[#FACC15]'
+                                    : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:border-[#FACC15]/60 hover:text-[#FACC15]'
+                                }`}
+                              >
+                                <Bot className="h-3.5 w-3.5" />
+                                {activeRoom.gauss_auto_enabled
+                                  ? '[ ГАУСС-АВТО: ВКЛ ]'
+                                  : '[ ГАУСС-АВТО: ВЫКЛ ]'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleLeaveRoom()}
+                              className="flex w-full items-center justify-center gap-1.5 border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 font-mono text-[11px] font-bold text-red-400 transition-colors hover:bg-red-500 hover:text-[#141417]"
+                            >
+                              <LogOut className="h-3.5 w-3.5" />
+                              [ ВЫЙТИ ИЗ КАНАЛА ]
+                            </button>
+                            {isOwner && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteRoom()}
+                                className="flex w-full items-center justify-center gap-1.5 border border-red-600/60 bg-red-600/15 px-2.5 py-1.5 font-mono text-[11px] font-bold text-red-300 transition-colors hover:bg-red-600 hover:text-[#141417]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                {confirmDeleteRoomId === activeRoom.id
+                                  ? '[ ТОЧНО УДАЛИТЬ КАНАЛ? ]'
+                                  : '[ УДАЛИТЬ КАНАЛ ]'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => void handleSendGameInvite()}
@@ -1418,6 +2126,12 @@ export function ChatsView({
             onPinQuote={handlePinQuote}
             onSaveToMemes={handleSaveToMemes}
             onOpenUserProfile={(prof) => setSelectedProfileUser(prof)}
+            onJoinVoiceInvite={(targetRoomId) => {
+              setVoicePanelRoomId(targetRoomId);
+              setActiveRoomId(targetRoomId);
+              void voice.joinVoice(targetRoomId, getAppConfig().voiceInputDeviceId);
+              setIsVoicePanelOpen(true);
+            }}
           />
         </div>
 
@@ -1495,6 +2209,150 @@ export function ChatsView({
             <button type="button" onClick={() => setReplyTo(null)}>
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+        )}
+
+        {/* Pending Attachment Buffer Preview */}
+        {pendingAttachment && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#84CC16]/50 bg-[#1E1E22] px-4 py-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="shrink-0 border border-[#84CC16]/50 bg-[#84CC16]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#84CC16]">
+                [ ПРЕДПРОСМОТР ]
+              </span>
+              {pendingAttachment.kind === 'image' ? (
+                <img
+                  src={pendingAttachment.previewUrl}
+                  alt={pendingAttachment.fileName}
+                  className="max-h-20 border border-[#2E2E34] object-contain"
+                />
+              ) : (
+                <audio
+                  controls
+                  src={pendingAttachment.previewUrl}
+                  className="h-8 max-w-xs"
+                />
+              )}
+              <div className="min-w-0 font-mono text-xs text-[#A1A1AA]">
+                <div className="truncate font-bold text-[#F4F4F5]">
+                  {pendingAttachment.fileName}
+                </div>
+                {typeof pendingAttachment.durationSec === 'number' && (
+                  <div className="text-[10px] text-[#FB923C]">
+                    Длительность: {Math.floor(pendingAttachment.durationSec / 60)}:
+                    {String(pendingAttachment.durationSec % 60).padStart(2, '0')}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={isSendingAttachment}
+                onClick={clearPendingAttachment}
+                className="border border-[#2E2E34] bg-[#242429] px-2.5 py-1 font-mono text-[11px] text-[#A1A1AA] transition-colors hover:border-red-500/60 hover:text-red-400 disabled:opacity-50"
+              >
+                [ ОТМЕНИТЬ ]
+              </button>
+              <button
+                type="button"
+                disabled={isSendingAttachment}
+                onClick={() => void handleSendPendingAttachment()}
+                className="border border-[#84CC16] bg-[#84CC16] px-3 py-1 font-mono text-[11px] font-bold text-[#141417] transition-colors hover:bg-[#a3e635] disabled:opacity-50"
+              >
+                {isSendingAttachment ? '[ ОТПРАВКА... ]' : '[ ОТПРАВИТЬ ]'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Persistent Voice Mini-Bar */}
+        {voice.isConnected && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#84CC16]/50 bg-[#18181B] px-4 py-1.5 font-mono text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#84CC16] animate-pulse" />
+              <span className="truncate font-bold text-[#84CC16]">
+                В ГОЛОСЕ:{' '}
+                {(() => {
+                  const vr = rooms.find((r) => r.id === voice.activeVoiceRoomId);
+                  if (!vr) return '#войс';
+                  if (vr.type === 'dm') {
+                    const other = vr.members.find((m) => m.user_id !== currentUser.id)?.profile;
+                    return other?.handle ? `@${streamerMode ? '***' : other.handle}` : 'ЛС';
+                  }
+                  return `#${vr.name ?? 'комната'}`;
+                })()}{' '}
+                ({voice.participants.length})
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={voice.toggleMute}
+                title={voice.isMuted ? 'Включить микрофон' : 'Выключить микрофон'}
+                className={`flex items-center gap-1 border px-2 py-1 text-[10px] font-bold transition-colors ${
+                  voice.isMuted
+                    ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                    : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
+                }`}
+              >
+                {voice.isMuted ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                {voice.isMuted ? 'МИК ВЫКЛ' : 'МИК'}
+              </button>
+              <button
+                type="button"
+                onClick={voice.toggleDeafen}
+                title={voice.isDeafened ? 'Включить звук' : 'Выключить звук'}
+                className={`flex items-center gap-1 border px-2 py-1 text-[10px] font-bold transition-colors ${
+                  voice.isDeafened
+                    ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                    : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
+                }`}
+              >
+                {voice.isDeafened ? (
+                  <HeadphoneOff className="h-3 w-3" />
+                ) : (
+                  <Headphones className="h-3 w-3" />
+                )}
+                {voice.isDeafened ? 'ЗВУК ВЫКЛ' : 'ЗВУК'}
+              </button>
+              {Object.entries(voice.remoteScreenStreams).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const [uid, stream] = Object.entries(voice.remoteScreenStreams)[0];
+                    const p = voice.participants.find((m) => m.userId === uid);
+                    openScreenPopoutWindow(stream, p?.handle ?? 'Стрим');
+                  }}
+                  title="Открыть демонстрацию экрана в отдельном окне"
+                  className="flex items-center gap-1 border border-[#FB923C]/60 bg-[#FB923C]/15 px-2 py-1 text-[10px] font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  [ ОКНО СТРИМА ]
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (voice.activeVoiceRoomId) {
+                    setVoicePanelRoomId(voice.activeVoiceRoomId);
+                  }
+                  setIsVoicePanelOpen(true);
+                }}
+                className="border border-[#84CC16]/60 bg-[#242429] px-2 py-1 text-[10px] font-bold text-[#84CC16] hover:bg-[#84CC16] hover:text-[#141417]"
+              >
+                [ ПАНЕЛЬ ]
+              </button>
+              <button
+                type="button"
+                onClick={() => void voice.leaveVoice()}
+                title="Отключиться от голосового канала"
+                className="flex items-center gap-1 border border-red-500/60 bg-red-500/15 px-2 py-1 text-[10px] font-bold text-red-400 hover:bg-red-500 hover:text-[#141417]"
+              >
+                <PhoneOff className="h-3 w-3" />
+                [ ВЫЙТИ ]
+              </button>
+            </div>
           </div>
         )}
 
@@ -1581,7 +2439,7 @@ export function ChatsView({
                     ? `Написать в ${activeRoomTitle}...`
                     : 'Выберите или создайте комнату...'
               }
-              className="flex-1 border border-[#2E2E34] bg-[#141417] px-3 py-2 text-sm text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none disabled:opacity-50"
+              className="min-w-0 flex-1 border border-[#2E2E34] bg-[#141417] px-3 py-2 text-sm text-[#F4F4F5] placeholder-[#71717A] focus:border-[#84CC16] focus:outline-none disabled:opacity-50"
             />
 
           <input
@@ -1662,7 +2520,11 @@ export function ChatsView({
 
             <button
               type="submit"
-              disabled={!activeRoomId || !draft.trim()}
+              disabled={
+                !activeRoomId ||
+                isSendingAttachment ||
+                (!draft.trim() && !pendingAttachment)
+              }
               aria-label="Отправить сообщение"
               className="flex items-center gap-1.5 bg-[#84CC16] px-3.5 py-2 font-mono text-xs font-bold text-[#141417] transition-colors hover:bg-[#a3e635] disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1732,6 +2594,55 @@ export function ChatsView({
         streamerMode={streamerMode}
         onClose={() => setActiveShout(null)}
       />
+
+      {(() => {
+        const panelRoom =
+          rooms.find((r) => r.id === (voicePanelRoomId ?? activeRoomId)) ?? activeRoom;
+        if (!panelRoom) return null;
+        const panelRoomTitle =
+          panelRoom.type === 'dm'
+            ? (() => {
+                const other = panelRoom.members.find((m) => m.user_id !== currentUser.id)?.profile;
+                return other?.handle ? `@${streamerMode ? '***' : other.handle}` : 'Личные сообщения';
+              })()
+            : `#${panelRoom.name ?? 'комната'}`;
+        return (
+          <VoiceChannelPanel
+            isOpen={isVoicePanelOpen}
+            onClose={() => setIsVoicePanelOpen(false)}
+            roomId={panelRoom.id}
+            roomTitle={panelRoomTitle}
+            currentUserId={currentUser.id}
+            roomMembers={panelRoom.members}
+            streamerMode={streamerMode}
+            voice={voice}
+            onSendVoiceInvitePing={async (member) => {
+              const handle = member.profile?.handle ? `@${member.profile.handle}` : 'оператор';
+              await chatService.sendMessage({
+                roomId: panelRoom.id,
+                senderId: currentUser.id,
+                content: `${handle} приглашён(а) в [ ВОЙС ЧАТ ] — присоединяйтесь!`,
+                metadata: {
+                  kind: 'voice_invite',
+                  room_id: panelRoom.id,
+                  target_user_id: member.user_id,
+                  room_name: panelRoomTitle,
+                },
+              });
+            }}
+          />
+        );
+      })()}
+
+      {voice.isConnected && (
+        <VoiceAudioSink
+          remoteAudioStreams={voice.remoteAudioStreams}
+          peerVolumes={voice.peerVolumes}
+          isDeafened={voice.isDeafened}
+          currentUserId={currentUser.id}
+          outputDeviceId={getAppConfig().voiceOutputDeviceId}
+        />
+      )}
 
       <ShopModal
         isOpen={isShopOpen}

@@ -1,17 +1,22 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Swords, X } from 'lucide-react';
-import type { Profile } from '../../types/domain';
+import type { Profile, RoomWithMeta } from '../../types/domain';
 
 export interface CreateBetModalProps {
   isOpen: boolean;
   onClose: () => void;
   profiles: Profile[];
+  rooms?: RoomWithMeta[];
+  friends?: Profile[];
+  defaultRoomId?: string | null;
   currentUserId: string;
   userBalancePts: number;
   onSubmit: (input: {
     opponentId: string | null;
     condition: string;
     amount: number;
+    targetRoomId: string | null;
+    targetFriendId: string | null;
   }) => Promise<void>;
 }
 
@@ -21,15 +26,32 @@ export function CreateBetModal({
   isOpen,
   onClose,
   profiles,
+  rooms = [],
+  friends = [],
+  defaultRoomId = null,
   currentUserId,
   userBalancePts,
   onSubmit,
 }: CreateBetModalProps) {
+  const groupRooms = rooms.filter((r) => r.type === 'group');
+  const hasDefaultGroupRoom = Boolean(
+    defaultRoomId && groupRooms.some((r) => r.id === defaultRoomId),
+  );
+
   const [opponentId, setOpponentId] = useState<string>('');
+  const [targetValue, setTargetValue] = useState<string>(() =>
+    hasDefaultGroupRoom ? `room:${defaultRoomId}` : '',
+  );
   const [condition, setCondition] = useState('');
   const [amount, setAmount] = useState<number>(50);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTargetValue(hasDefaultGroupRoom ? `room:${defaultRoomId}` : '');
+    }
+  }, [isOpen, defaultRoomId, hasDefaultGroupRoom]);
 
   if (!isOpen) {
     return null;
@@ -56,10 +78,19 @@ export function CreateBetModal({
 
     setSubmitting(true);
     try {
+      const targetRoomId = targetValue.startsWith('room:')
+        ? targetValue.slice(5)
+        : null;
+      const targetFriendId = targetValue.startsWith('dm:')
+        ? targetValue.slice(3)
+        : null;
+
       await onSubmit({
         opponentId: opponentId || null,
         condition: condition.trim(),
         amount: Math.floor(amount),
+        targetRoomId,
+        targetFriendId,
       });
       setCondition('');
       setOpponentId('');
@@ -121,6 +152,38 @@ export function CreateBetModal({
                   {opp.display_name} (@{opp.handle})
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+              КУДА ОТПРАВИТЬ ПАРИ
+            </label>
+            <select
+              aria-label="Куда отправить пари"
+              value={targetValue}
+              onChange={(e) => setTargetValue(e.target.value)}
+              className="w-full border border-[#2E2E34] bg-[#141417] px-3 py-2 text-sm text-[#F4F4F5] focus:border-[#FB923C] focus:outline-none"
+            >
+              <option value="">Без отправки в чат (только в ленте)</option>
+              {groupRooms.length > 0 && (
+                <optgroup label="КОМНАТЫ">
+                  {groupRooms.map((room) => (
+                    <option key={room.id} value={`room:${room.id}`}>
+                      #{room.name || 'комната'}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {friends.length > 0 && (
+                <optgroup label="ЛИЧНЫЕ ЧАТЫ">
+                  {friends.map((friend) => (
+                    <option key={friend.id} value={`dm:${friend.id}`}>
+                      @{friend.handle} ({friend.display_name})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 

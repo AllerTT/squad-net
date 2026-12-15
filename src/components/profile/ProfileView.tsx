@@ -196,9 +196,9 @@ export function ProfileView({
 
   return (
     <div className={`h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6 ${shopBgClass}`}>
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[290px_1fr]">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-[240px_1fr] lg:grid-cols-[290px_1fr]">
         {/* Left column: Operator card */}
-        <aside className="flex flex-col gap-4 border border-[#2E2E34] bg-[#18181B]/95 p-4">
+        <aside className="flex min-w-0 flex-col gap-4 border border-[#2E2E34] bg-[#18181B]/95 p-4">
           <div className="flex items-center justify-between border-b border-[#2E2E34] pb-2">
             <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
               [ ПРОФИЛЬ ]

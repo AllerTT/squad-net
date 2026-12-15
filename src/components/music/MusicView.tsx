@@ -25,11 +25,13 @@ export interface MusicViewProps {
   currentTrack: PlayerTrack | null;
   isPlaying: boolean;
   listenTogetherMode: ListenTogetherMode;
+  listenerPaused?: boolean;
   audioError: string | null;
   onPlayTrack: (track: PlayerTrack, queue?: PlayerTrack[]) => void;
   onStartListenTogether: () => void;
   onJoinListenTogether: (hostUserId: string) => void;
   onStopListenTogether: () => void;
+  onResyncListener?: () => void;
   onClearError?: () => void;
 }
 
@@ -49,11 +51,13 @@ export function MusicView({
   currentTrack,
   isPlaying,
   listenTogetherMode,
+  listenerPaused = false,
   audioError,
   onPlayTrack,
   onStartListenTogether,
   onJoinListenTogether,
   onStopListenTogether,
+  onResyncListener,
   onClearError,
 }: MusicViewProps) {
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('my');
@@ -316,7 +320,7 @@ export function MusicView({
   return (
     <div className="h-full w-full flex bg-[#141417] text-[#F4F4F5] overflow-hidden">
       {/* Left Library Column */}
-      <aside className="w-[340px] lg:w-[380px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col">
+      <aside className="w-56 md:w-72 lg:w-[340px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col min-w-0">
         <div className="p-4 border-b border-[#2E2E34] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-mono text-xs font-semibold tracking-wide text-[#F4F4F5]">
@@ -687,7 +691,7 @@ export function MusicView({
       </aside>
 
       {/* Right Main Area */}
-      <main className="flex-1 min-w-0 flex flex-col overflow-y-auto p-5 gap-5">
+      <main className="flex-1 min-w-0 flex flex-col overflow-y-auto p-4 lg:p-5 gap-4 lg:gap-5">
         {/* Alerts */}
         {visibleError && (
           <div
@@ -766,32 +770,43 @@ export function MusicView({
                   <Users className="w-3.5 h-3.5" />
                   <span>[ СТАТЬ ХОСТОМ DJ ]</span>
                 </button>
-                <div className="flex items-center gap-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <input
                     type="text"
                     value={joinHostId}
                     onChange={(e) => setJoinHostId(e.target.value)}
                     placeholder="@handle или ID хоста"
                     aria-label="ID или @handle хоста для подключения"
-                    className="h-8 px-2.5 rounded bg-[#1E1E22] border border-[#2E2E34] focus:border-[#84CC16] outline-none font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]"
+                    className="h-8 min-w-0 flex-1 sm:flex-initial px-2.5 rounded bg-[#1E1E22] border border-[#2E2E34] focus:border-[#84CC16] outline-none font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]"
                   />
                   <button
                     type="button"
                     onClick={() => onJoinListenTogether(joinHostId)}
-                    className="h-8 px-3 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] hover:text-[#84CC16] font-mono text-xs text-[#F4F4F5]"
+                    className="h-8 px-3 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] hover:text-[#84CC16] font-mono text-xs text-[#F4F4F5] shrink-0"
                   >
                     [ ПОДКЛЮЧИТЬСЯ ]
                   </button>
                 </div>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={onStopListenTogether}
-                className="h-8 px-3 rounded bg-[#242429] border border-[#FB923C] text-[#FB923C] font-mono text-xs hover:bg-[#FB923C]/10"
-              >
-                [ ОТКЛЮЧИТЬСЯ ]
-              </button>
+              <>
+                {listenTogetherMode === 'listener' && listenerPaused && (
+                  <button
+                    type="button"
+                    onClick={onResyncListener}
+                    className="h-8 px-3 rounded bg-[#FB923C]/15 border border-[#FB923C] text-[#FB923C] font-mono text-xs font-semibold hover:bg-[#FB923C] hover:text-[#141417] transition-colors"
+                  >
+                    [ НА ПАУЗЕ — СИНХР. ]
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onStopListenTogether}
+                  className="h-8 px-3 rounded bg-[#242429] border border-[#FB923C] text-[#FB923C] font-mono text-xs hover:bg-[#FB923C]/10"
+                >
+                  [ ОТКЛЮЧИТЬСЯ ]
+                </button>
+              </>
             )}
           </div>
         </section>

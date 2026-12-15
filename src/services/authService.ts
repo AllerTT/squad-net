@@ -148,6 +148,40 @@ export const authService = {
     }
   },
 
+  async updatePlayingGame(playingGame: string | null, userId?: string): Promise<void> {
+    if (!isSupabaseConfigured() || !supabase) {
+      return;
+    }
+    let targetUserId = userId;
+    if (!targetUserId) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      targetUserId = user?.id;
+    }
+    if (!targetUserId) {
+      return;
+    }
+
+    const cleanGame = playingGame?.trim() || null;
+    const patch: Record<string, unknown> = {
+      playing_game: cleanGame,
+      updated_at: new Date().toISOString(),
+    };
+    if (cleanGame) {
+      patch.status = 'playing';
+    }
+
+    const { error } = await supabase
+      .from('profiles')
+      .update(patch)
+      .eq('id', targetUserId);
+
+    if (error) {
+      throw new Error(mapSupabaseErrorToRussian(error));
+    }
+  },
+
   async logout(): Promise<void> {
     await clearAuthSession();
     if (!isSupabaseConfigured() || !supabase) {

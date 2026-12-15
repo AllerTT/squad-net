@@ -86,3 +86,24 @@ export function isMediaExpired(
 export function createMediaExpiresAt(ttlHours = 24, now = Date.now()): string {
   return new Date(now + ttlHours * 3600 * 1000).toISOString();
 }
+
+export function formatExpiryCountdown(
+  expiresAt?: string | null,
+  nowMs = Date.now(),
+): string | null {
+  if (!expiresAt) return null;
+  const ts = Date.parse(expiresAt);
+  if (Number.isNaN(ts)) return null;
+  const diffMs = ts - nowMs;
+  if (diffMs <= 0) return null;
+
+  const totalMinutes = Math.floor(diffMs / 60_000);
+  if (totalMinutes < 1) return '<1м';
+
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours >= 1) {
+    return `${hours}ч ${mins}м`;
+  }
+  return `${mins}м`;
+}

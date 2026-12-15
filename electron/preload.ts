@@ -40,6 +40,37 @@ export interface PickAudioFileResult {
   fileUrl?: string;
 }
 
+export interface ScreenSourceItem {
+  id: string;
+  name: string;
+  thumbnailDataUrl: string;
+  kind: 'screen' | 'window';
+}
+
+export interface OverlayMemberItem {
+  userId: string;
+  handle: string;
+  avatarUrl?: string | null;
+  isSpeaking: boolean;
+  isMuted: boolean;
+  isDeafened: boolean;
+  isScreenSharing: boolean;
+}
+
+export interface OverlayConfigPayload {
+  enabled: boolean;
+  opacity: number;
+  style: 'compact' | 'messenger';
+  showAvatars: boolean;
+  showEffects: boolean;
+}
+
+export interface OverlayUpdatePayload {
+  roomName: string;
+  members: OverlayMemberItem[];
+  config: OverlayConfigPayload;
+}
+
 export type UpdaterStatusType =
   | 'checking'
   | 'available'
@@ -76,6 +107,10 @@ export interface SquadElectronAPI {
   clearSavedSession: () => Promise<{ ok: boolean }>;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
   pickAudioFile: () => Promise<PickAudioFileResult>;
+  getScreenSources: () => Promise<ScreenSourceItem[]>;
+  updateOverlay: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
+  hideOverlay: () => Promise<{ ok: boolean }>;
+  detectRunningGame: () => Promise<{ gameName: string | null }>;
   updater: {
     check: () => Promise<UpdaterCheckResult>;
     download: () => Promise<{ ok: boolean; error?: string }>;
@@ -100,6 +135,10 @@ const squadElectron: SquadElectronAPI = {
   clearSavedSession: () => ipcRenderer.invoke('auth:clearSession'),
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   pickAudioFile: () => ipcRenderer.invoke('file:pickAudio'),
+  getScreenSources: () => ipcRenderer.invoke('voice:getScreenSources'),
+  updateOverlay: (payload: OverlayUpdatePayload) => ipcRenderer.invoke('overlay:update', payload),
+  hideOverlay: () => ipcRenderer.invoke('overlay:hide'),
+  detectRunningGame: () => ipcRenderer.invoke('game:detectRunning'),
   updater: {
     check: () => ipcRenderer.invoke('updater:check'),
     download: () => ipcRenderer.invoke('updater:download'),

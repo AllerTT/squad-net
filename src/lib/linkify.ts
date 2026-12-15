@@ -109,3 +109,46 @@ export function isImageOrGifFile(file: { type?: string; name?: string }): boolea
     name.endsWith('.gif')
   );
 }
+
+export interface ClipboardItemLike {
+  kind?: string;
+  type?: string;
+  getAsFile?: () => File | null;
+}
+
+export interface ClipboardDataLike {
+  items?: ArrayLike<ClipboardItemLike> | null;
+  files?: ArrayLike<File> | null;
+}
+
+export function extractImageFromClipboardData(
+  clipboardData?: ClipboardDataLike | null,
+): File | null {
+  if (!clipboardData) return null;
+
+  const items = clipboardData.items;
+  if (items) {
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (!item) continue;
+      const isFileKind = !item.kind || item.kind === 'file';
+      const isImageType = (item.type ?? '').toLowerCase().startsWith('image/');
+      if (isFileKind && isImageType) {
+        const file = item.getAsFile?.() ?? null;
+        if (file) return file;
+      }
+    }
+  }
+
+  const files = clipboardData.files;
+  if (files) {
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      if (file && isImageOrGifFile(file)) {
+        return file;
+      }
+    }
+  }
+
+  return null;
+}

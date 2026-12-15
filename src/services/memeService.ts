@@ -117,7 +117,7 @@ export const memeService = {
     messageId: string,
     imageUrl: string,
     title?: string | null,
-    roomId: string | null = null,
+    _roomId: string | null = null,
   ): Promise<StickerOrMeme> {
     const client = requireSupabase();
     const {
@@ -129,26 +129,24 @@ export const memeService = {
       throw new Error('Требуется авторизация');
     }
 
+    const trimmedTitle = title?.trim() ? title.trim().slice(0, 80) : null;
+
     const { data: rpcData, error: rpcError } = await client.rpc('save_chat_media_to_memes', {
       p_message_id: messageId,
-      p_title: title?.trim() || null,
+      p_title: trimmedTitle,
     });
 
     if (!rpcError && rpcData) {
       return rpcData as StickerOrMeme;
     }
 
-    if (rpcError && rpcError.code !== '42883' && !rpcError.message?.includes('save_chat_media_to_memes')) {
-      throw new Error(mapSupabaseErrorToRussian(rpcError));
-    }
-
-    // Fallback when migration 004 is not yet applied
-    const cleanTitle = title?.trim() || 'Мем из чата';
+    // Fallback when migration 004 is not yet applied or RPC hits an edge case
+    const cleanTitle = (trimmedTitle || 'Мем из чата').slice(0, 80);
     const { data, error } = await client
       .from('stickers_and_memes')
       .insert({
         owner_id: user.id,
-        room_id: roomId,
+        room_id: null,
         title: cleanTitle,
         kind: 'meme',
         image_url: imageUrl,
@@ -158,8 +156,12 @@ export const memeService = {
       .single();
 
     if (error || !data) {
-      throw new Error(mapSupabaseErrorToRussian(error));
+      throw new Error(mapSupabaseErrorToRussian(error ?? rpcError));
     }
+
+    await client
+      .rpc('exempt_media_from_expiry', { p_message_id: messageId })
+      .then(() => undefined, () => undefined);
 
     return data as StickerOrMeme;
   },

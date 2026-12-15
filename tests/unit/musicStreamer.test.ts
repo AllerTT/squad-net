@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyMusicUrl, clampSeekTime } from '../../src/services/musicService';
+import { shouldApplyListenerSync } from '../../src/hooks/useAudioPlayer';
 import { extractHitmoTracksFromHtml } from '../../electron/musicStreamer';
 
 describe('classifyMusicUrl', () => {
@@ -100,5 +101,22 @@ describe('extractHitmoTracksFromHtml', () => {
 
   it('returns empty array when no tracks are present', () => {
     expect(extractHitmoTracksFromHtml('<html><body>Ничего не найдено</body></html>')).toEqual([]);
+  });
+});
+
+describe('shouldApplyListenerSync', () => {
+  it('returns true when in listener mode and not locally paused', () => {
+    expect(shouldApplyListenerSync('listener', false)).toBe(true);
+  });
+
+  it('returns false when listener has locally paused playback', () => {
+    expect(shouldApplyListenerSync('listener', true)).toBe(false);
+  });
+
+  it('returns false when mode is host or off', () => {
+    expect(shouldApplyListenerSync('host', false)).toBe(false);
+    expect(shouldApplyListenerSync('off', false)).toBe(false);
+    expect(shouldApplyListenerSync('host', true)).toBe(false);
+    expect(shouldApplyListenerSync('off', true)).toBe(false);
   });
 });

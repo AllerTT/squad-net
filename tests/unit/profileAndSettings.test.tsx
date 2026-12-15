@@ -142,7 +142,7 @@ describe('SettingsView', () => {
     ).toBeInTheDocument();
 
     const aiToggle = screen.getByRole('switch', {
-      name: /Уведомления ИИ-советника/i,
+      name: /Уведомления от Гаусса/i,
     });
     expect(aiToggle).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(aiToggle);

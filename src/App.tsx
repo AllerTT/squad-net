@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AuthModal } from './components/auth/AuthModal';
 import { ChatsView } from './components/chats/ChatsView';
+import { IncomingVoiceInviteBanner } from './components/chats/VoiceChannelPanel';
 import { GamesAiView } from './components/games/GamesAiView';
 import { AppShell } from './components/layout/AppShell';
 import { BootScreen } from './components/layout/BootScreen';
@@ -9,6 +10,7 @@ import { ProfileView } from './components/profile/ProfileView';
 import { SettingsView } from './components/settings/SettingsView';
 import { ShopModal } from './components/shop/ShopModal';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
+import { useVoiceChannel, type VoiceInvitePayload } from './hooks/useVoiceChannel';
 import {
   applyFont,
   clearAuthSession,
@@ -28,17 +30,20 @@ import {
 import {
   getNotificationSettings,
   saveNotificationSettings,
+  triggerSquadNotification,
   type NotificationSoundPresetId,
 } from './lib/notificationSounds';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { mapSupabaseErrorToRussian } from './lib/supabaseErrors';
 import { authService } from './services/authService';
 import { chatService } from './services/chatService';
+import { friendsService } from './services/friendsService';
 import { gamesAiService } from './services/gamesAiService';
 import { memeService } from './services/memeService';
 import { musicService, trackToPlayerTrack } from './services/musicService';
 import { shopService } from './services/shopService';
 import type {
+  Friendship,
   Profile,
   StickerOrMeme,
   Track,
@@ -99,15 +104,41 @@ export function App() {
   const [myPenalties, setMyPenalties] = useState<UserPenalty[]>([]);
   const [isShopModalOpen, setIsShopModalOpen] = useState(false);
   const [purchasesRefreshKey, setPurchasesRefreshKey] = useState(0);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState<Friendship[]>([]);
+  const [openAddFriendKey, setOpenAddFriendKey] = useState(0);
+  const [friendsRefreshKey, setFriendsRefreshKey] = useState(0);
+  const [openVoicePanelKey, setOpenVoicePanelKey] = useState(0);
+  const [requestedActiveRoomId, setRequestedActiveRoomId] = useState<string | null>(null);
+  const [externalVoiceInvite, setExternalVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [updaterState, setUpdaterState] = useState<UpdaterBannerState>(INITIAL_UPDATER_STATE);
+
+  const voice = useVoiceChannel({
+    userId: currentUser?.id ?? '',
+    handle: currentUser?.handle ?? '',
+    displayName: currentUser?.display_name ?? '',
+    avatarUrl: currentUser?.avatar_url ?? null,
+  });
+
+  const activeIncomingInvite = voice.incomingVoiceInvite ?? externalVoiceInvite;
+
+  useEffect(() => {
+    if (!activeIncomingInvite) return;
+    const sender = streamerMode ? '@***' : `@${activeIncomingInvite.fromHandle}`;
+    triggerSquadNotification({
+      title: 'Вызов в войс-чат',
+      body: `${sender} приглашает вас в голосовой канал`,
+    });
+  }, [activeIncomingInvite, streamerMode]);
 
   const {
     playerProps,
     currentTrack,
     listenTogetherMode,
+    listenerPaused,
     startListenTogether,
     joinListenTogether,
     stopListenTogether,
+    resyncListener,
     playTrack,
     audioError,
     clearAudioError,
@@ -184,16 +215,20 @@ export function App() {
     if (!isSupabaseConfigured() || !supabase) return;
 
     try {
-      const [bets, memes, myTracks, rooms, purchases, penalties] = await Promise.all([
+      const [bets, memes, myTracks, rooms, purchases, penalties, friendships] = await Promise.all([
         gamesAiService.listBets().catch(() => []),
         memeService.listStickersAndMemes().catch(() => []),
         musicService.listMyTracks(user.id).catch(() => []),
         chatService.listRooms(user.id).catch(() => []),
         shopService.listMyActivePurchases(user.id).catch(() => []),
         shopService.listActivePenalties({ targetUserId: user.id }).catch(() => []),
+        friendsService.listFriends(user.id).catch(() => []),
       ]);
       setMyPurchases(purchases);
       setMyPenalties(penalties);
+      setPendingFriendRequests(
+        friendships.filter((f) => f.status === 'pending' && f.addressee_id === user.id),
+      );
 
       if (rooms.length > 0) {
         setActiveRoomId((prev) => prev ?? rooms[0].id);
@@ -521,6 +556,74 @@ export function App() {
     [currentUser],
   );
 
+  const handlePlayingGameChange = useCallback(
+    async (gameName: string | null) => {
+      if (!currentUser) return;
+      const clean = gameName?.trim() || null;
+      setCurrentUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              playing_game: clean,
+              status: clean ? 'playing' : prev.status === 'playing' ? 'online' : prev.status,
+            }
+          : prev,
+      );
+      if (clean) {
+        setLocalStatus('playing');
+      } else if (localStatus === 'playing') {
+        setLocalStatus('online');
+      }
+      try {
+        await authService.updatePlayingGame(clean, currentUser.id);
+        if (!clean && localStatus === 'playing') {
+          await authService.updateStatus('online', currentUser.id);
+        }
+      } catch {
+        // Non-fatal
+      }
+    },
+    [currentUser, localStatus],
+  );
+
+  // Auto-detect running games via Electron every 15s when enabled
+  useEffect(() => {
+    const detectFn = window.squadElectron?.detectRunningGame;
+    if (!currentUser || !detectFn) return;
+
+    let cancelled = false;
+    let lastAutoGame: string | null = null;
+
+    const scan = async () => {
+      const cfg = getAppConfig();
+      if (!cfg.autoDetectGame || cancelled) return;
+      try {
+        const res = await detectFn();
+        if (cancelled) return;
+        const detected = res?.gameName ?? null;
+        if (detected && detected !== lastAutoGame) {
+          lastAutoGame = detected;
+          await handlePlayingGameChange(detected);
+        } else if (!detected && lastAutoGame) {
+          lastAutoGame = null;
+          await handlePlayingGameChange(null);
+        }
+      } catch {
+        // Ignore scan error
+      }
+    };
+
+    void scan();
+    const interval = setInterval(() => {
+      void scan();
+    }, 15_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [currentUser?.id, handlePlayingGameChange]);
+
   const handleLobbyStatsChange = useCallback(
     (onlineCount: number, lobbyCapacity: number) => {
       setLobbyStats({
@@ -530,6 +633,20 @@ export function App() {
     },
     [],
   );
+
+  const handleRespondFriendRequest = useCallback(
+    async (friendshipId: string, accept: boolean) => {
+      await friendsService.respondToRequest(friendshipId, accept);
+      setPendingFriendRequests((prev) => prev.filter((f) => f.id !== friendshipId));
+      setFriendsRefreshKey((k) => k + 1);
+    },
+    [],
+  );
+
+  const handleOpenAddFriendFromBell = useCallback(() => {
+    setActiveTab('chats');
+    setOpenAddFriendKey((k) => k + 1);
+  }, []);
 
   if (showBootScreen) {
     return <BootScreen onComplete={() => setShowBootScreen(false)} />;
@@ -570,11 +687,21 @@ export function App() {
       userStatus={statusLabel}
       userStatusId={effectiveStatus}
       onStatusChange={(nextStatus) => void handleStatusChange(nextStatus)}
+      userPlayingGame={currentUser.playing_game ?? null}
+      onPlayingGameChange={(gameName) => void handlePlayingGameChange(gameName)}
+      isVoiceConnected={voice.isConnected}
+      isVoiceMuted={voice.isMuted}
+      isVoiceDeafened={voice.isDeafened}
+      onToggleVoiceMute={voice.toggleMute}
+      onToggleVoiceDeafen={voice.toggleDeafen}
       userAvatarUrl={currentUser.avatar_url}
       onlineCount={lobbyStats.onlineCount}
       lobbyCapacity={lobbyStats.lobbyCapacity}
       streamerMode={streamerMode}
       onToggleStreamerMode={handleToggleStreamerMode}
+      pendingFriendRequests={pendingFriendRequests}
+      onRespondFriendRequest={handleRespondFriendRequest}
+      onOpenAddFriend={handleOpenAddFriendFromBell}
       updaterState={updaterState}
       onUpdaterClick={handleUpdaterClick}
       player={playerProps}
@@ -586,6 +713,14 @@ export function App() {
           streamerMode={streamerMode}
           disabledEffectIds={disabledEffectIds}
           purchasesRefreshKey={purchasesRefreshKey}
+          openAddFriendKey={openAddFriendKey}
+          friendsRefreshKey={friendsRefreshKey}
+          voice={voice}
+          openVoicePanelKey={openVoicePanelKey}
+          requestedActiveRoomId={requestedActiveRoomId}
+          onRequestedRoomHandled={() => setRequestedActiveRoomId(null)}
+          onIncomingVoiceInvite={setExternalVoiceInvite}
+          onPendingRequestsChange={setPendingFriendRequests}
           onToggleEffectDisabled={handleToggleEffectDisabled}
           onPurchaseUpdated={handlePurchaseUpdated}
           onPurchaseDeactivated={handlePurchaseDeactivated}
@@ -629,11 +764,13 @@ export function App() {
               currentTrack={currentTrack}
               isPlaying={playerProps.isPlaying}
               listenTogetherMode={listenTogetherMode}
+              listenerPaused={listenerPaused}
               audioError={audioError}
               onPlayTrack={playTrack}
               onStartListenTogether={startListenTogether}
               onJoinListenTogether={joinListenTogether}
               onStopListenTogether={stopListenTogether}
+              onResyncListener={resyncListener}
               onClearError={clearAudioError}
             />
           </div>
@@ -726,6 +863,29 @@ export function App() {
           onPurchaseDeactivated={handlePurchaseDeactivated}
           onToggleEffectDisabled={handleToggleEffectDisabled}
         />
+
+        {activeIncomingInvite && (
+          <IncomingVoiceInviteBanner
+            invite={activeIncomingInvite}
+            streamerMode={streamerMode}
+            onAccept={() => {
+              const roomId = activeIncomingInvite.roomId;
+              voice.dismissVoiceInvite();
+              setExternalVoiceInvite(null);
+              if (roomId) {
+                void voice.joinVoice(roomId);
+                setRequestedActiveRoomId(roomId);
+                setActiveRoomId(roomId);
+              }
+              setActiveTab('chats');
+              setOpenVoicePanelKey((k) => k + 1);
+            }}
+            onDecline={() => {
+              voice.dismissVoiceInvite();
+              setExternalVoiceInvite(null);
+            }}
+          />
+        )}
     </AppShell>
   );
 }

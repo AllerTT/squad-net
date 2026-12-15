@@ -178,7 +178,7 @@ describe('AI Game Cover (Steam Store Search)', () => {
       expect.any(Object),
     );
     expect(cover).toBe(
-      'https://cdn.cloudflare.steamstatic.com/steam/apps/1966720/header.jpg',
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1966720/header.jpg',
     );
   });
 
