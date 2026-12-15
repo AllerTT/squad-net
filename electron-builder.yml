@@ -6,7 +6,6 @@ publish:
   - provider: github
     owner: AllerTT
     repo: squad-net
-    releaseType: release
 files:
   - dist/**/*
   - dist-electron/**/*
