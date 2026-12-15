@@ -586,6 +586,63 @@ export function App() {
     [currentUser, localStatus],
   );
 
+  // Presence heartbeat (45s), online/offline network sync, and offline on app close
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const userId = currentUser.id;
+    let accessToken: string | null = null;
+
+    if (supabase) {
+      void supabase.auth.getSession().then(({ data }) => {
+        accessToken = data.session?.access_token ?? null;
+      });
+    }
+
+    const syncStatusToDb = () => {
+      if (!navigator.onLine) return;
+      const effectiveLocal: UserStatus = localStatus ?? 'online';
+      const target: UserStatus =
+        effectiveLocal === 'invisible' || effectiveLocal === 'offline' ? 'offline' : effectiveLocal;
+      void authService.updateStatus(target, userId).catch(() => {});
+    };
+
+    const handleOnline = () => {
+      const effectiveLocal: UserStatus = localStatus ?? 'online';
+      const restored: UserStatus =
+        effectiveLocal === 'offline' ? 'online' : effectiveLocal;
+      setLocalStatus(restored);
+      setCurrentUser((prev) =>
+        prev ? { ...prev, status: restored === 'invisible' ? 'offline' : restored } : prev,
+      );
+      void authService
+        .updateStatus(restored === 'invisible' ? 'offline' : restored, userId)
+        .catch(() => {});
+    };
+
+    const handleOffline = () => {
+      setCurrentUser((prev) => (prev ? { ...prev, status: 'offline' } : prev));
+    };
+
+    const handleBeforeUnload = () => {
+      authService.markOfflineKeepalive(userId, accessToken);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
+
+    const heartbeat = setInterval(syncStatusToDb, 45_000);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      clearInterval(heartbeat);
+    };
+  }, [currentUser?.id, localStatus]);
+
   // Auto-detect running games via Electron every 15s when enabled
   useEffect(() => {
     const detectFn = window.squadElectron?.detectRunningGame;

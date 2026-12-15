@@ -1,4 +1,5 @@
 import type { RoomWithMeta } from '../types/domain';
+import { isProfileActuallyOnline } from './presence';
 
 export interface GaussPollPayload {
   kind: 'gauss_poll';
@@ -79,10 +80,7 @@ const GAUSS_EVENT_BANK: GaussAutoEventPayload[] = [
 ];
 
 export function countOnlineRoomMembers(room: RoomWithMeta): number {
-  return room.members.filter((m) => {
-    const status = m.profile?.status ?? 'offline';
-    return status !== 'offline' && status !== 'invisible';
-  }).length;
+  return room.members.filter((m) => isProfileActuallyOnline(m.profile)).length;
 }
 
 export function canTriggerGaussAuto(

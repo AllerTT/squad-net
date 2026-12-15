@@ -182,6 +182,34 @@ export const authService = {
     }
   },
 
+  markOfflineKeepalive(userId: string, accessToken?: string | null): void {
+    const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+    const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+    if (!url || !anonKey || !userId || typeof fetch !== 'function') return;
+
+    const cleanBase = url.replace(/\/+$/, '');
+    const token = accessToken?.trim() || anonKey;
+    try {
+      void fetch(`${cleanBase}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({
+          status: 'offline',
+          playing_game: null,
+          updated_at: new Date().toISOString(),
+        }),
+      });
+    } catch {
+      // Best-effort keepalive
+    }
+  },
+
   async logout(): Promise<void> {
     await clearAuthSession();
     if (!isSupabaseConfigured() || !supabase) {

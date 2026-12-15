@@ -37,6 +37,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { getAppConfig } from '../../lib/appConfig';
+import { getEffectiveProfileStatus } from '../../lib/presence';
 import {
   canTriggerGaussAuto,
   pickGaussAutoPayload,
@@ -1863,7 +1864,7 @@ export function ChatsView({
                             : prof?.handle
                               ? `@${prof.handle.toUpperCase()}`
                               : '@ОПЕРАТОР';
-                          const status = prof?.status ?? 'offline';
+                          const status = getEffectiveProfileStatus(prof);
                           const dotClass =
                             status === 'online'
                               ? 'bg-[#84CC16]'
