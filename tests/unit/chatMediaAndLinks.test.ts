@@ -274,7 +274,7 @@ describe('MessageFeed UX features', () => {
     expect(screen.getByText('https://example.com/clip')).toBeTruthy();
     expect(screen.queryByText('@ALICE')).toBeNull();
     expect(screen.queryByText('@bob')).toBeNull();
-    expect(screen.getAllByText('@***').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/\*\*\*/).length).toBeGreaterThanOrEqual(2);
   });
 });
 

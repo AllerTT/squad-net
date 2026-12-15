@@ -195,7 +195,7 @@ export function IncomingVoiceInviteBanner({
   onAccept,
   onDecline,
 }: IncomingVoiceInviteBannerProps) {
-  const callerHandle = streamerMode ? '@***' : `@${invite.fromHandle}`;
+  const callerHandle = streamerMode ? '***' : (invite.fromDisplayName || `@${invite.fromHandle}`);
 
   return (
     <div
@@ -678,7 +678,7 @@ export function VoiceChannelPanel({
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {displayedParticipants.map((p) => {
                   const isSelf = p.userId === currentUserId;
-                  const handleLabel = streamerMode ? '@***' : `@${p.handle}`;
+                  const handleLabel = streamerMode ? '***' : (p.displayName || `@${p.handle}`);
                   const volPercent = Math.round((voice.peerVolumes[p.userId] ?? 1) * 100);
                   return (
                     <div
@@ -699,7 +699,7 @@ export function VoiceChannelPanel({
                                 className="h-full w-full object-cover"
                               />
                             ) : (
-                              handleLabel.slice(1, 3).toUpperCase()
+                              handleLabel.replace(/^@/, '').slice(0, 2).toUpperCase()
                             )}
                           </div>
                           <div className="min-w-0">
@@ -779,10 +779,12 @@ export function VoiceChannelPanel({
                 {invitableMembers.map((member) => {
                   const prof = member.profile;
                   const handleLabel = streamerMode
-                    ? '@***'
-                    : prof?.handle
-                      ? `@${prof.handle}`
-                      : `@${member.user_id.slice(0, 6)}`;
+                    ? '***'
+                    : prof?.display_name
+                      ? prof.display_name
+                      : prof?.handle
+                        ? `@${prof.handle}`
+                        : `@${member.user_id.slice(0, 6)}`;
                   const invited = Boolean(invitedUserIds[member.user_id]);
                   return (
                     <div

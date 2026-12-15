@@ -322,7 +322,7 @@ export function SettingsView({
     <div className="h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6">
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr]">
         {/* Left category sidebar */}
-        <aside className="flex min-w-0 flex-col justify-between border border-[#2E2E34] bg-[#18181B] p-3">
+        <aside className="flex min-w-0 flex-col border border-[#2E2E34] bg-[#18181B] p-3">
           <div>
             <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] px-2 pb-2">
               <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
@@ -359,7 +359,7 @@ export function SettingsView({
             </nav>
           </div>
 
-          <div className="mt-6 space-y-2 border-t border-[#2E2E34] pt-3">
+          <div className="mt-3 space-y-2 border-t border-[#2E2E34] pt-3">
             <button
               type="button"
               disabled={checkingUpdates}
@@ -412,8 +412,9 @@ export function SettingsView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div className="space-y-4">
             {/* [01] Account & Friend ID */}
+            {activeCategory === 'account' && (
             <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('account')}`}>
               <h2 className="mb-3 border-b border-[#2E2E34] pb-2 font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
                 [01] АККАУНТ И ID ДРУГА
@@ -479,8 +480,10 @@ export function SettingsView({
                 </div>
               </div>
             </div>
+            )}
 
             {/* [02] Profile Customization */}
+            {activeCategory === 'appearance' && (
             <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('appearance')}`}>
               <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] pb-2">
                 <h2 className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
@@ -547,15 +550,15 @@ export function SettingsView({
                         return (
                           <div
                             key={item.id}
-                            className="flex items-center justify-between gap-2 border border-[#2E2E34] bg-[#18181B] p-2"
+                            className="flex flex-col gap-2 border border-[#2E2E34] bg-[#18181B] p-2.5"
                           >
-                            <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex items-center gap-2.5">
                               <img
                                 src={item.avatar_url}
                                 alt="Аватар"
-                                className="h-9 w-9 shrink-0 border border-[#2E2E34] object-cover"
+                                className="h-10 w-10 shrink-0 border border-[#2E2E34] object-cover"
                               />
-                              <div className="min-w-0 font-mono text-[10px]">
+                              <div className="min-w-0 flex-1 font-mono text-[10px] leading-snug">
                                 {item.is_current ? (
                                   <span className="font-bold text-[#84CC16]">[ ТЕКУЩАЯ ]</span>
                                 ) : (
@@ -565,7 +568,7 @@ export function SettingsView({
                                 )}
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
                               {!item.is_current && (
                                 <button
                                   type="button"
@@ -730,8 +733,10 @@ export function SettingsView({
                 </div>
               </div>
             </div>
+            )}
 
             {/* [03] Connected Game Libraries */}
+            {activeCategory === 'games' && (
             <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('games')}`}>
               <h2 className="mb-3 border-b border-[#2E2E34] pb-2 font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
                 [03] ИГРЫ И БИБЛИОТЕКИ
@@ -773,8 +778,10 @@ export function SettingsView({
                 </form>
               </div>
             </div>
+            )}
 
             {/* [04] Audio & Player Sources */}
+            {activeCategory === 'audio' && (
             <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('audio')}`}>
               <h2 className="mb-3 border-b border-[#2E2E34] pb-2 font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
                 [04] МУЗЫКА И ЗВУК
@@ -948,9 +955,11 @@ export function SettingsView({
                 </div>
               </div>
             </div>
+            )}
           </div>
 
           {/* [05] AI & Notifications + Save Bar */}
+          {activeCategory === 'ai' && (
           <div className={`border bg-[#1E1E22] p-4 ${cardHighlight('ai')}`}>
             <div className="mb-3 flex flex-col gap-3 border-b border-[#2E2E34] pb-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
@@ -1348,6 +1357,7 @@ export function SettingsView({
               </div>
             </div>
           </div>
+          )}
         </section>
       </div>
     </div>

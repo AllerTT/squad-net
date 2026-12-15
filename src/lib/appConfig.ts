@@ -1,6 +1,16 @@
 import type { SavedAuthSession } from '../types/navigation';
 
-export type FontId = 'pixelify' | 'jetbrains' | 'inter' | 'rubik' | 'press-start';
+export type FontId =
+  | 'pixelify'
+  | 'jetbrains'
+  | 'inter'
+  | 'rubik'
+  | 'press-start'
+  | 'ibm-plex'
+  | 'fira-code'
+  | 'manrope'
+  | 'russo-one'
+  | 'comfortaa';
 
 export interface FontOption {
   id: FontId;
@@ -39,6 +49,36 @@ export const FONT_CATALOG: FontOption[] = [
     name: 'Press Start 2P',
     label: 'Олдскул 8-бит (Press Start 2P)',
     cssFamily: "'Press Start 2P', 'JetBrains Mono', monospace",
+  },
+  {
+    id: 'ibm-plex',
+    name: 'IBM Plex Mono',
+    label: 'Кибер-Консоль (IBM Plex Mono)',
+    cssFamily: "'IBM Plex Mono', 'JetBrains Mono', monospace",
+  },
+  {
+    id: 'fira-code',
+    name: 'Fira Code',
+    label: 'Кодер-Неон (Fira Code)',
+    cssFamily: "'Fira Code', 'JetBrains Mono', monospace",
+  },
+  {
+    id: 'manrope',
+    name: 'Manrope',
+    label: 'Премиум (Manrope)',
+    cssFamily: "'Manrope', system-ui, sans-serif",
+  },
+  {
+    id: 'russo-one',
+    name: 'Russo One',
+    label: 'Кибер-Удар (Russo One)',
+    cssFamily: "'Russo One', 'Rubik', sans-serif",
+  },
+  {
+    id: 'comfortaa',
+    name: 'Comfortaa',
+    label: 'Мягкий неон (Comfortaa)',
+    cssFamily: "'Comfortaa', system-ui, sans-serif",
   },
 ];
 

@@ -233,7 +233,30 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
+function loadAppIconImage(): Electron.NativeImage | null {
+  const candidates = [
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(__dirname, '../build/icon.png'),
+    path.join(__dirname, '../public/icon.png'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const img = nativeImage.createFromPath(p);
+        if (!img.isEmpty()) return img;
+      }
+    } catch {
+      // Ignore icon read error and fall back
+    }
+  }
+  return null;
+}
+
 function createRetroTrayIcon(): Electron.NativeImage {
+  const appImg = loadAppIconImage();
+  if (appImg) {
+    return process.platform === 'win32' ? appImg.resize({ width: 32, height: 32 }) : appImg;
+  }
   const size = 16;
   const raw = Buffer.alloc(size * (1 + size * 4));
 
@@ -361,6 +384,7 @@ function createTray(): void {
 }
 
 function createWindow(): void {
+  const appIcon = loadAppIconImage();
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -368,6 +392,7 @@ function createWindow(): void {
     minHeight: 680,
     frame: false,
     show: false,
+    icon: appIcon ?? undefined,
     backgroundColor: '#141417',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

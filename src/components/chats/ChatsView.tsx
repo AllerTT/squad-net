@@ -274,7 +274,7 @@ export function ChatsView({
 
       if (!isDm && !isGameInvite && !isMention) return;
 
-      const senderLabel = msg.sender?.handle ? `@${msg.sender.handle}` : 'Отряд';
+      const senderLabel = msg.sender?.display_name || (msg.sender?.handle ? `@${msg.sender.handle}` : 'Отряд');
       const preview = (msg.content ?? '').trim().slice(0, 120);
 
       if (isGameInvite) {
@@ -914,7 +914,7 @@ export function ChatsView({
       return '@***';
     }
     const other = activeRoom.members.find((m) => m.user_id !== currentUser.id)?.profile;
-    return other ? `@${other.handle.toUpperCase()}` : 'ЛИЧНЫЙ ЧАТ';
+    return other ? (other.display_name || `@${other.handle}`) : 'ЛИЧНЫЙ ЧАТ';
   }, [activeRoom, currentUser.id, streamerMode]);
 
   const stickers = useMemo(
@@ -2102,10 +2102,12 @@ export function ChatsView({
                         {activeRoom.members.map((member) => {
                           const prof = member.profile;
                           const handle = streamerMode
-                            ? '@***'
-                            : prof?.handle
-                              ? `@${prof.handle.toUpperCase()}`
-                              : '@ОПЕРАТОР';
+                            ? '***'
+                            : prof?.display_name
+                              ? prof.display_name
+                              : prof?.handle
+                                ? `@${prof.handle}`
+                                : 'ОПЕРАТОР';
                           const status = getEffectiveProfileStatus(prof);
                           const dotClass =
                             status === 'online'
@@ -2248,7 +2250,7 @@ export function ChatsView({
                                           className="flex w-full items-center justify-between border border-[#2E2E34] bg-[#1E1E22] px-2 py-1 font-mono text-[10px] text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]"
                                         >
                                           <span className="truncate">
-                                            @{streamerMode ? '***' : f.handle}
+                                            {streamerMode ? '***' : (f.display_name || `@${f.handle}`)}
                                           </span>
                                           <span className="font-bold text-[#84CC16]">[ + ]</span>
                                         </button>
@@ -2525,7 +2527,9 @@ export function ChatsView({
             <span className="truncate">
               Ответ для{' '}
               <strong className="text-[#84CC16]">
-                {streamerMode ? '@***' : `@${replyTo.sender?.handle ?? 'оператор'}`}
+                {streamerMode
+                  ? '***'
+                  : (replyTo.sender?.display_name || (replyTo.sender?.handle ? `@${replyTo.sender.handle}` : 'оператор'))}
               </strong>
               : {replyTo.content || '[Вложение]'}
             </span>

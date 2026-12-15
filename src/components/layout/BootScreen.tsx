@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
 
 export interface BootScreenProps {
@@ -17,10 +17,18 @@ export function BootScreen({ onComplete, durationMs = 1400 }: BootScreenProps) {
   const [progress, setProgress] = useState(12);
   const [visibleLogs, setVisibleLogs] = useState(1);
   const [fadingOut, setFadingOut] = useState(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const completedRef = useRef(false);
 
   useEffect(() => {
     const stepMs = Math.max(120, Math.floor(durationMs / 5));
     const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const finish = () => {
+      if (completedRef.current) return;
+      completedRef.current = true;
+      onCompleteRef.current();
+    };
 
     timers.push(
       setTimeout(() => {
@@ -45,20 +53,19 @@ export function BootScreen({ onComplete, durationMs = 1400 }: BootScreenProps) {
         setFadingOut(true);
       }, Math.max(durationMs - 220, stepMs * 3 + 80)),
     );
-    timers.push(
-      setTimeout(() => {
-        onComplete();
-      }, durationMs),
-    );
+    timers.push(setTimeout(finish, durationMs));
 
     return () => {
       for (const t of timers) clearTimeout(t);
     };
-  }, [durationMs, onComplete]);
+  }, [durationMs]);
 
   const handleSkip = () => {
     setFadingOut(true);
-    onComplete();
+    if (!completedRef.current) {
+      completedRef.current = true;
+      onCompleteRef.current();
+    }
   };
 
   return (

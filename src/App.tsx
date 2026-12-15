@@ -841,7 +841,7 @@ export function App() {
       activeTab={activeTab}
       onTabChange={setActiveTab}
       unreadCount={unreadCount}
-      userHandle={`@${currentUser.handle}`}
+      userHandle={currentUser.display_name || `@${currentUser.handle}`}
       userStatus={statusLabel}
       userStatusId={effectiveStatus}
       onStatusChange={(nextStatus) => void handleStatusChange(nextStatus)}

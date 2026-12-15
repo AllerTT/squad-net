@@ -50,6 +50,11 @@ describe('appConfig and fonts', () => {
       'inter',
       'rubik',
       'press-start',
+      'ibm-plex',
+      'fira-code',
+      'manrope',
+      'russo-one',
+      'comfortaa',
     ]);
   });
 
@@ -161,6 +166,7 @@ describe('appConfig and fonts', () => {
       }),
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Оформление профиля/i }));
     const jetbrainsBtn = screen.getByRole('button', { name: /Терминал \(JetBrains Mono\)/i });
     fireEvent.click(jetbrainsBtn);
 

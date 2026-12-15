@@ -632,10 +632,12 @@ export function MessageFeed({
           }
 
           const senderHandle = streamerMode
-            ? '@***'
-            : msg.sender?.handle
-              ? `@${msg.sender.handle.toUpperCase()}`
-              : '@ОПЕРАТОР';
+            ? '***'
+            : msg.sender?.display_name
+              ? msg.sender.display_name
+              : msg.sender?.handle
+                ? `@${msg.sender.handle}`
+                : 'ОПЕРАТОР';
           const rawSenderPurchases = msg.sender_id
             ? userPurchases.filter((p) => p.user_id === msg.sender_id)
             : [];
@@ -814,10 +816,12 @@ export function MessageFeed({
                       <span className="font-mono text-[10px] text-[#84CC16]">
                         Ответ{' '}
                         {streamerMode
-                          ? '@***'
-                          : (msg.reply_to as { sender?: { handle?: string } | null }).sender?.handle
-                            ? `@${(msg.reply_to as { sender?: { handle?: string } | null }).sender!.handle!.toUpperCase()}`
-                            : ''}
+                          ? '***'
+                          : (msg.reply_to as { sender?: { display_name?: string; handle?: string } | null }).sender?.display_name
+                            ? (msg.reply_to as { sender?: { display_name?: string; handle?: string } | null }).sender!.display_name!
+                            : (msg.reply_to as { sender?: { handle?: string } | null }).sender?.handle
+                              ? `@${(msg.reply_to as { sender?: { handle?: string } | null }).sender!.handle!}`
+                              : ''}
                         :{' '}
                       </span>
                       <span>

@@ -219,10 +219,12 @@ export function Titlebar({
                   <div className="max-h-56 space-y-1.5 overflow-y-auto">
                     {pendingFriendRequests.map((req) => {
                       const handle = streamerMode
-                        ? '@***'
-                        : req.requester?.handle
-                          ? `@${req.requester.handle.toUpperCase()}`
-                          : '@ОПЕРАТОР';
+                        ? '***'
+                        : req.requester?.display_name
+                          ? req.requester.display_name
+                          : req.requester?.handle
+                            ? `@${req.requester.handle}`
+                            : 'ОПЕРАТОР';
                       const isBusy = respondingId === req.id;
                       return (
                         <div

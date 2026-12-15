@@ -128,6 +128,9 @@ export function ShopModal({
   onFlipChatTriggered,
 }: ShopModalProps) {
   const [tab, setTab] = useState<ShopTabId>(initialTab);
+  const [appearanceSubTab, setAppearanceSubTab] = useState<
+    'all' | 'profile' | 'messages' | 'visualizer'
+  >('all');
   const [duration, setDuration] = useState<ShopDurationKey>('24h');
   const [titleDuration, setTitleDuration] = useState<ShopDurationKey>('24h');
   const [prefixInput, setPrefixInput] = useState('');
@@ -636,41 +639,42 @@ export function ShopModal({
           </div>
         )}
 
+        {/* Pinned replace confirmation (always visible above scroll) */}
+        {pendingReplace && (
+          <div className="shrink-0 border-b border-[#FB923C] bg-[#FB923C]/15 px-4 py-3 font-mono text-xs text-[#F4F4F5]">
+            <div className="font-bold text-[#FB923C]">
+              У вас уже активен эффект «{formatEffectSummary(pendingReplace.existing)}». Заменить его новым?
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busyKey === pendingReplace.item.id}
+                onClick={() =>
+                  void executePurchase(
+                    pendingReplace.item,
+                    pendingReplace.durSec,
+                    pendingReplace.cost,
+                    pendingReplace.payload,
+                    pendingReplace.existing,
+                  )
+                }
+                className="border border-[#FB923C] bg-[#FB923C] px-3 py-1 font-bold text-[#141417] hover:bg-[#FB923C]/90 disabled:opacity-50"
+              >
+                {busyKey === pendingReplace.item.id ? 'ЗАМЕНА...' : '[ ДА, ЗАМЕНИТЬ ]'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingReplace(null)}
+                className="border border-[#2E2E34] bg-[#18181B] px-3 py-1 text-[#A1A1AA] hover:text-[#F4F4F5]"
+              >
+                [ ОТМЕНА ]
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {pendingReplace && (
-            <div className="border border-[#FB923C] bg-[#FB923C]/10 p-3 font-mono text-xs text-[#F4F4F5]">
-              <div className="font-bold text-[#FB923C]">
-                У вас уже активен эффект «{formatEffectSummary(pendingReplace.existing)}». Заменить его новым?
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={busyKey === pendingReplace.item.id}
-                  onClick={() =>
-                    void executePurchase(
-                      pendingReplace.item,
-                      pendingReplace.durSec,
-                      pendingReplace.cost,
-                      pendingReplace.payload,
-                      pendingReplace.existing,
-                    )
-                  }
-                  className="border border-[#FB923C] bg-[#FB923C] px-3 py-1 font-bold text-[#141417] hover:bg-[#FB923C]/90 disabled:opacity-50"
-                >
-                  {busyKey === pendingReplace.item.id ? 'ЗАМЕНА...' : '[ ДА, ЗАМЕНИТЬ ]'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingReplace(null)}
-                  className="border border-[#2E2E34] bg-[#18181B] px-3 py-1 text-[#A1A1AA] hover:text-[#F4F4F5]"
-                >
-                  [ ОТМЕНА ]
-                </button>
-              </div>
-            </div>
-          )}
-
           {effectiveTab === 'appearance' && (
             <>
               {activeItems.length > 0 && (
@@ -784,8 +788,99 @@ export function ShopModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {PERSONAL_SHOP_CATALOG.map((item) => {
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Все' },
+                    { id: 'profile', label: 'Профиль и ники' },
+                    { id: 'messages', label: 'Сообщения и доступ' },
+                    { id: 'visualizer', label: 'Эквалайзер' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setAppearanceSubTab(sub.id)}
+                    className={`border px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                      appearanceSubTab === sub.id
+                        ? 'border-[#FB923C] bg-[#FB923C]/15 text-[#FB923C]'
+                        : 'border-[#2E2E34] bg-[#1E1E22] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
+              {(
+                [
+                  {
+                    group: 'profile',
+                    title: 'НИКИ',
+                    items: PERSONAL_SHOP_CATALOG.filter((i) => i.category === 'nick_color'),
+                  },
+                  {
+                    group: 'profile',
+                    title: 'РАМКИ АВАТАРА',
+                    items: PERSONAL_SHOP_CATALOG.filter((i) => i.category === 'avatar_frame'),
+                  },
+                  {
+                    group: 'profile',
+                    title: 'ФОНЫ ПРОФИЛЯ',
+                    items: PERSONAL_SHOP_CATALOG.filter((i) => i.category === 'profile_bg'),
+                  },
+                  {
+                    group: 'profile',
+                    title: 'ТИТУЛЫ, ПРЕФИКСЫ И БАННЕРЫ',
+                    items: PERSONAL_SHOP_CATALOG.filter((i) =>
+                      ['custom_title', 'title_style', 'custom_prefix', 'entrance_banner'].includes(
+                        i.category,
+                      ),
+                    ),
+                  },
+                  {
+                    group: 'messages',
+                    title: 'ЭФФЕКТЫ СООБЩЕНИЙ',
+                    items: PERSONAL_SHOP_CATALOG.filter((i) => i.category === 'message_fx'),
+                  },
+                  {
+                    group: 'messages',
+                    title: 'ПРОПУСКИ И ДОСТУП',
+                    items: PERSONAL_SHOP_CATALOG.filter(
+                      (i) => i.category === 'self_challenge_pass',
+                    ),
+                  },
+                  {
+                    group: 'visualizer',
+                    title: 'ЦВЕТА ЭКВАЛАЙЗЕРА',
+                    items: PERSONAL_SHOP_CATALOG.filter(
+                      (i) =>
+                        i.category === 'visualizer_fx' &&
+                        i.id !== 'vis_glow' &&
+                        i.id !== 'vis_bass_pulse',
+                    ),
+                  },
+                  {
+                    group: 'visualizer',
+                    title: 'НЕОН И БАС-ПУЛЬС ЭКВАЛАЙЗЕРА',
+                    items: PERSONAL_SHOP_CATALOG.filter(
+                      (i) => i.id === 'vis_glow' || i.id === 'vis_bass_pulse',
+                    ),
+                  },
+                ] as const
+              )
+                .filter(
+                  (section) =>
+                    (appearanceSubTab === 'all' || section.group === appearanceSubTab) &&
+                    section.items.length > 0,
+                )
+                .map((section) => (
+                  <div key={section.title} className="space-y-2">
+                    <div className="border-b border-[#2E2E34] pb-1 font-mono text-[11px] font-bold tracking-wider text-[#84CC16]">
+                      [ {section.title} ]
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {section.items.map((item) => {
                   const itemDurKey: ShopDurationKey = item.fixed24hOnly
                     ? '24h'
                     : item.customTitleDurations
@@ -933,7 +1028,9 @@ export function ShopModal({
                     </div>
                   );
                 })}
-              </div>
+                    </div>
+                  </div>
+                ))}
             </>
           )}
 

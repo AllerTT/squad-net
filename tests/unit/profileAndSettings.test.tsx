@@ -128,6 +128,17 @@ describe('SettingsView', () => {
     expect(screen.getByRole('button', { name: /Музыка и звук/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /ИИ и уведомления/i })).toBeInTheDocument();
 
+    expect(screen.getByText(/КОД ДРУГА:/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Музыка и звук/i }));
+    expect(screen.getByText(/ПРЯМЫЕ АУДИОПОТОКИ \/ HITMO/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Игры и библиотеки/i }));
+    expect(
+      screen.getByPlaceholderText(/17-значный SteamID64/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Оформление профиля/i }));
     const visualAttackToggle = screen.getByRole('switch', {
       name: /Отключить визуальные атаки в чате/i,
     });
@@ -135,12 +146,7 @@ describe('SettingsView', () => {
     fireEvent.click(visualAttackToggle);
     expect(onToggleDisableVisualAttacks).toHaveBeenCalledWith(true);
 
-    expect(screen.getByText(/КОД ДРУГА:/i)).toBeInTheDocument();
-    expect(screen.getByText(/ПРЯМЫЕ АУДИОПОТОКИ \/ HITMO/i)).toBeInTheDocument();
-    expect(
-      screen.getByPlaceholderText(/17-значный SteamID64/i),
-    ).toBeInTheDocument();
-
+    fireEvent.click(screen.getByRole('button', { name: /ИИ и уведомления/i }));
     const aiToggle = screen.getByRole('switch', {
       name: /Уведомления от Гаусса/i,
     });

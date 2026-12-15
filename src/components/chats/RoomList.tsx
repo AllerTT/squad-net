@@ -185,7 +185,7 @@ export function RoomList({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-mono text-xs font-semibold text-[#F4F4F5]">
-                        {streamerMode ? '@***' : `@${friend.handle.toUpperCase()}`}
+                        {streamerMode ? '***' : (friend.display_name || `@${friend.handle}`)}
                       </div>
                       <div className="truncate text-[11px] text-[#71717A]">
                         {streamerMode ? '***' : friend.custom_status || STATUS_LABEL_RU[friend.status]}

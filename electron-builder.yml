@@ -11,6 +11,7 @@ files:
   - dist-electron/**/*
   - package.json
 win:
+  icon: build/icon.ico
   signAndEditExecutable: false
   target:
     - nsis
@@ -19,6 +20,7 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 linux:
+  icon: build/icon.png
   maintainer: "SQUAD_NET <dev@squadnet.local>"
   target:
     - AppImage

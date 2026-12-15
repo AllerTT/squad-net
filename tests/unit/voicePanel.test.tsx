@@ -185,10 +185,10 @@ describe('VoiceChannelPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /ЗВУК/i }));
     expect(voice.toggleDeafen).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByText(/@reaktor/i)).toBeInTheDocument();
-    expect(screen.getByText('@kayzer')).toBeInTheDocument();
+    expect(screen.getByText(/Reaktor/i)).toBeInTheDocument();
+    expect(screen.getByText('Kayzer')).toBeInTheDocument();
 
-    const volumeSlider = screen.getByRole('slider', { name: /Громкость @kayzer/i });
+    const volumeSlider = screen.getByRole('slider', { name: /Громкость Kayzer/i });
     fireEvent.change(volumeSlider, { target: { value: '75' } });
     expect(voice.setPeerVolume).toHaveBeenCalledWith('u-2', 0.75);
   });
@@ -316,7 +316,7 @@ describe('VoiceChannelPanel', () => {
       />,
     );
 
-    expect(screen.getByText(/@kayzer/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kayzer/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /ПОДКЛЮЧИТЬСЯ/i }));
     expect(onAccept).toHaveBeenCalledTimes(1);
 

@@ -111,8 +111,10 @@ export function UserProfileModal({
   const isSelf = prof.id === currentUser.id;
   const activeFramePurchase = getActivePurchaseByCategory(targetPurchases, 'avatar_frame');
   const activeNickPurchase = getActivePurchaseByCategory(targetPurchases, 'nick_color');
+  const activeBgPurchase = getActivePurchaseByCategory(targetPurchases, 'profile_bg');
   const shopFrameClass = getPersonalItemClass(activeFramePurchase?.item_id);
   const shopNickClass = getPersonalItemClass(activeNickPurchase?.item_id);
+  const shopBgClass = getPersonalItemClass(activeBgPurchase?.item_id);
   const titleDisplay = getTitleDisplayStyle(
     targetPurchases,
     prof.active_title,
@@ -174,7 +176,7 @@ export function UserProfileModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#18181B] px-4 py-3">
           <span className="font-mono text-xs font-bold tracking-wider text-[#84CC16]">
-            [ КАРТОЧКА ОПЕРАТОРА // {streamerMode ? '@***' : `@${prof.handle.toUpperCase()}`} ]
+            [ КАРТОЧКА ОПЕРАТОРА // {streamerMode ? '***' : (prof.display_name || `@${prof.handle}`)} ]
           </span>
           <button
             type="button"
@@ -189,7 +191,11 @@ export function UserProfileModal({
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {/* Operator Identity */}
-          <div className="flex flex-col gap-4 border border-[#2E2E34] bg-[#18181B] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className={`flex flex-col gap-4 border border-[#2E2E34] p-4 sm:flex-row sm:items-center sm:justify-between ${
+              shopBgClass || 'bg-[#18181B]'
+            }`}
+          >
             <div className="flex items-center gap-3.5">
               <div
                 className={`flex h-16 w-16 shrink-0 items-center justify-center border-2 bg-[#242429] font-mono text-lg font-bold text-[#84CC16] ${frameClass}`}
