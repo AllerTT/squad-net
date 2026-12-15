@@ -525,10 +525,8 @@ export function App() {
                 access_token: data.session.access_token,
                 refresh_token: data.session.refresh_token,
               });
-              return;
             }
           }
-          setCurrentUser(null);
         })();
       } else if (
         (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') &&
