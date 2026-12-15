@@ -399,7 +399,9 @@ export function ChatsView({
     });
     ch.subscribe();
     return () => {
-      void client.removeChannel(ch);
+      if (client.getChannels().includes(ch)) {
+        void client.removeChannel(ch);
+      }
     };
   }, [activeRoomId, voice.isConnected, voice.activeVoiceRoomId, currentUser.id]);
 

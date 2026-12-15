@@ -139,6 +139,7 @@ export function useVoiceChannel({
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  const isConnectedRef = useRef(false);
   const iceServersRef = useRef<RTCIceServer[]>(ICE_SERVERS);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
@@ -521,6 +522,7 @@ export function useVoiceChannel({
     setRemoteAudioStreams({});
     setRemoteScreenStreams({});
     setLocalScreenStream(null);
+    isConnectedRef.current = false;
     setIsConnected(false);
     setActiveVoiceRoomId(null);
     setConnectedAt(null);
@@ -546,7 +548,14 @@ export function useVoiceChannel({
         return;
       }
       if (!userId || !roomId) return;
-      if (activeRoomIdRef.current === roomId && channelRef.current) return;
+      if (
+        activeRoomIdRef.current === roomId &&
+        channelRef.current &&
+        isConnectedRef.current &&
+        supabase.getChannels().includes(channelRef.current)
+      ) {
+        return;
+      }
 
       const mySessionId = ++joinSessionRef.current;
       await cleanupVoice();
@@ -710,13 +719,20 @@ export function useVoiceChannel({
       });
 
       channel.subscribe((status) => {
+        if (channelRef.current !== channel) return;
         if (status === 'SUBSCRIBED') {
+          isConnectedRef.current = true;
           setIsConnected(true);
           setActiveVoiceRoomId(roomId);
           setConnectedAt((prev) => prev ?? Date.now());
           void syncPresence();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          isConnectedRef.current = false;
+          setIsConnected(false);
           setVoiceError('Ошибка подключения к голосовому каналу');
+        } else if (status === 'CLOSED') {
+          isConnectedRef.current = false;
+          setIsConnected(false);
         }
       });
     },
