@@ -1,4 +1,28 @@
-import type { SavedAuthSession } from '../types/navigation';
+import type { SavedAuthSession, TabId } from '../types/navigation';
+
+export type UiThemeMode = 'dark' | 'light' | 'custom';
+
+export interface CustomThemeColors {
+  bgDeep: string;
+  bgSurface: string;
+  bgElevated: string;
+  border: string;
+  textPrimary: string;
+  accent: string;
+  accentSecondary: string;
+}
+
+export const DEFAULT_CUSTOM_THEME_COLORS: CustomThemeColors = {
+  bgDeep: '#141417',
+  bgSurface: '#18181B',
+  bgElevated: '#242429',
+  border: '#2E2E34',
+  textPrimary: '#F4F4F5',
+  accent: '#84CC16',
+  accentSecondary: '#FB923C',
+};
+
+export const DEFAULT_NAV_ORDER: TabId[] = ['chats', 'games', 'music', 'profile', 'settings'];
 
 export type FontId =
   | 'pixelify'
@@ -116,6 +140,14 @@ export interface AppUserConfig {
   mediaKeysEnabled: boolean;
   mediaOsdOpacity: number;
   squareUi: boolean;
+  uiThemeMode: UiThemeMode;
+  customThemeColors: CustomThemeColors;
+  titlebarGradient: boolean;
+  musicDownloadDir: string;
+  navOrder: TabId[];
+  chatSidebarWidth: number;
+  musicLibraryWidth: number;
+  playerHeight: number;
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -152,6 +184,14 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   mediaKeysEnabled: true,
   mediaOsdOpacity: 0.9,
   squareUi: false,
+  uiThemeMode: 'dark',
+  customThemeColors: { ...DEFAULT_CUSTOM_THEME_COLORS },
+  titlebarGradient: false,
+  musicDownloadDir: '',
+  navOrder: [...DEFAULT_NAV_ORDER],
+  chatSidebarWidth: 288,
+  musicLibraryWidth: 384,
+  playerHeight: 78,
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -312,6 +352,56 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       typeof input.squareUi === 'boolean'
         ? input.squareUi
         : DEFAULT_APP_CONFIG.squareUi,
+    uiThemeMode:
+      input.uiThemeMode === 'light' || input.uiThemeMode === 'custom'
+        ? input.uiThemeMode
+        : 'dark',
+    customThemeColors: (() => {
+      const c = (input.customThemeColors && typeof input.customThemeColors === 'object'
+        ? input.customThemeColors
+        : {}) as Partial<CustomThemeColors>;
+      const hexOr = (val: unknown, fb: string) =>
+        typeof val === 'string' && /^#[0-9A-Fa-f]{6}$/.test(val.trim()) ? val.trim() : fb;
+      return {
+        bgDeep: hexOr(c.bgDeep, DEFAULT_CUSTOM_THEME_COLORS.bgDeep),
+        bgSurface: hexOr(c.bgSurface, DEFAULT_CUSTOM_THEME_COLORS.bgSurface),
+        bgElevated: hexOr(c.bgElevated, DEFAULT_CUSTOM_THEME_COLORS.bgElevated),
+        border: hexOr(c.border, DEFAULT_CUSTOM_THEME_COLORS.border),
+        textPrimary: hexOr(c.textPrimary, DEFAULT_CUSTOM_THEME_COLORS.textPrimary),
+        accent: hexOr(c.accent, DEFAULT_CUSTOM_THEME_COLORS.accent),
+        accentSecondary: hexOr(c.accentSecondary, DEFAULT_CUSTOM_THEME_COLORS.accentSecondary),
+      };
+    })(),
+    titlebarGradient:
+      typeof input.titlebarGradient === 'boolean'
+        ? input.titlebarGradient
+        : DEFAULT_APP_CONFIG.titlebarGradient,
+    musicDownloadDir:
+      typeof input.musicDownloadDir === 'string' ? input.musicDownloadDir.trim() : '',
+    navOrder: (() => {
+      if (!Array.isArray(input.navOrder)) return [...DEFAULT_NAV_ORDER];
+      const validSet = new Set<TabId>(DEFAULT_NAV_ORDER);
+      const filtered = input.navOrder.filter(
+        (t): t is TabId => typeof t === 'string' && validSet.has(t as TabId),
+      );
+      const unique = Array.from(new Set(filtered));
+      for (const tab of DEFAULT_NAV_ORDER) {
+        if (!unique.includes(tab)) unique.push(tab);
+      }
+      return unique;
+    })(),
+    chatSidebarWidth:
+      typeof input.chatSidebarWidth === 'number' && Number.isFinite(input.chatSidebarWidth)
+        ? Math.min(460, Math.max(220, Math.round(input.chatSidebarWidth)))
+        : DEFAULT_APP_CONFIG.chatSidebarWidth,
+    musicLibraryWidth:
+      typeof input.musicLibraryWidth === 'number' && Number.isFinite(input.musicLibraryWidth)
+        ? Math.min(620, Math.max(260, Math.round(input.musicLibraryWidth)))
+        : DEFAULT_APP_CONFIG.musicLibraryWidth,
+    playerHeight:
+      typeof input.playerHeight === 'number' && Number.isFinite(input.playerHeight)
+        ? Math.min(150, Math.max(68, Math.round(input.playerHeight)))
+        : DEFAULT_APP_CONFIG.playerHeight,
   };
 }
 
@@ -348,6 +438,46 @@ export function applyFont(fontId: FontId): FontOption {
 export function applySquareUi(enabled: boolean): void {
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('squad-square-ui', enabled);
+  }
+}
+
+export function applyUiTheme(
+  mode: UiThemeMode,
+  customColors: CustomThemeColors = DEFAULT_CUSTOM_THEME_COLORS,
+): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.classList.remove('squad-theme-light', 'squad-theme-custom');
+
+  if (mode === 'light') {
+    root.classList.add('squad-theme-light');
+    root.style.setProperty('--bg-deep', '#F4F4F5');
+    root.style.setProperty('--bg-surface', '#FFFFFF');
+    root.style.setProperty('--bg-elevated', '#E4E4E7');
+    root.style.setProperty('--border-subtle', '#D4D4D8');
+    root.style.setProperty('--text-primary', '#18181B');
+    root.style.setProperty('--text-secondary', '#52525B');
+    root.style.setProperty('--accent-lime', '#65A30D');
+    root.style.setProperty('--accent-orange', '#EA580C');
+  } else if (mode === 'custom') {
+    root.classList.add('squad-theme-custom');
+    root.style.setProperty('--bg-deep', customColors.bgDeep);
+    root.style.setProperty('--bg-surface', customColors.bgSurface);
+    root.style.setProperty('--bg-elevated', customColors.bgElevated);
+    root.style.setProperty('--border-subtle', customColors.border);
+    root.style.setProperty('--text-primary', customColors.textPrimary);
+    root.style.setProperty('--text-secondary', '#A1A1AA');
+    root.style.setProperty('--accent-lime', customColors.accent);
+    root.style.setProperty('--accent-orange', customColors.accentSecondary);
+  } else {
+    root.style.removeProperty('--bg-deep');
+    root.style.removeProperty('--bg-surface');
+    root.style.removeProperty('--bg-elevated');
+    root.style.removeProperty('--border-subtle');
+    root.style.removeProperty('--text-primary');
+    root.style.removeProperty('--text-secondary');
+    root.style.removeProperty('--accent-lime');
+    root.style.removeProperty('--accent-orange');
   }
 }
 

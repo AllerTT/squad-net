@@ -904,6 +904,55 @@ ipcMain.handle(
   },
 );
 
+ipcMain.handle('file:chooseDownloadFolder', async () => {
+  const res = await dialog.showOpenDialog({
+    title: 'Выберите папку для скачивания музыки',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  return res.filePaths[0];
+});
+
+ipcMain.handle(
+  'file:downloadAudio',
+  async (
+    _event,
+    payload: { url?: string; filename?: string; targetDir?: string },
+  ): Promise<{ ok: boolean; filePath?: string; error?: string }> => {
+    try {
+      const rawUrl = (payload?.url ?? '').trim();
+      if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+        return { ok: false, error: 'Некорректная ссылка на аудио' };
+      }
+      const dir =
+        payload?.targetDir && payload.targetDir.trim()
+          ? payload.targetDir.trim()
+          : app.getPath('downloads');
+      await fs.promises.mkdir(dir, { recursive: true });
+      const safeName = (payload?.filename || 'track.mp3')
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+        .slice(0, 120);
+      const finalName = /\.(mp3|wav|ogg|m4a|flac|webm)$/i.test(safeName)
+        ? safeName
+        : `${safeName}.mp3`;
+      const destPath = path.join(dir, finalName);
+
+      const response = await fetch(rawUrl);
+      if (!response.ok) {
+        return { ok: false, error: `Ошибка загрузки: HTTP ${response.status}` };
+      }
+      const arrayBuf = await response.arrayBuffer();
+      await fs.promises.writeFile(destPath, Buffer.from(arrayBuf));
+      return { ok: true, filePath: destPath };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Не удалось сохранить файл',
+      };
+    }
+  },
+);
+
 ipcMain.handle(
   'media:setConfig',
   (_event, payload: { enabled?: boolean; osdOpacity?: number }) => {

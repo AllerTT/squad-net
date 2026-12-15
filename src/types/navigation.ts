@@ -149,6 +149,12 @@ declare global {
       clearSavedSession?: () => Promise<{ ok: boolean }>;
       openExternal?: (url: string) => Promise<{ ok: boolean }>;
       pickAudioFile?: () => Promise<PickAudioFileResult>;
+      chooseDownloadFolder?: () => Promise<string | null>;
+      downloadAudioFile?: (
+        url: string,
+        filename: string,
+        targetDir?: string,
+      ) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
       getScreenSources?: () => Promise<ScreenSourceItem[]>;
       updateOverlay?: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
       hideOverlay?: () => Promise<{ ok: boolean }>;

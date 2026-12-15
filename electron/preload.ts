@@ -108,6 +108,12 @@ export interface SquadElectronAPI {
   clearSavedSession: () => Promise<{ ok: boolean }>;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
   pickAudioFile: () => Promise<PickAudioFileResult>;
+  chooseDownloadFolder: () => Promise<string | null>;
+  downloadAudioFile: (
+    url: string,
+    filename: string,
+    targetDir?: string,
+  ) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
   getScreenSources: () => Promise<ScreenSourceItem[]>;
   updateOverlay: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
   hideOverlay: () => Promise<{ ok: boolean }>;
@@ -146,6 +152,9 @@ const squadElectron: SquadElectronAPI = {
   clearSavedSession: () => ipcRenderer.invoke('auth:clearSession'),
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
   pickAudioFile: () => ipcRenderer.invoke('file:pickAudio'),
+  chooseDownloadFolder: () => ipcRenderer.invoke('file:chooseDownloadFolder'),
+  downloadAudioFile: (url: string, filename: string, targetDir?: string) =>
+    ipcRenderer.invoke('file:downloadAudio', { url, filename, targetDir }),
   getScreenSources: () => ipcRenderer.invoke('voice:getScreenSources'),
   updateOverlay: (payload: OverlayUpdatePayload) => ipcRenderer.invoke('overlay:update', payload),
   hideOverlay: () => ipcRenderer.invoke('overlay:hide'),

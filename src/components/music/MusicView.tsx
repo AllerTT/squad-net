@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   ArrowLeft,
   BookmarkPlus,
   Disc3,
+  Download,
+  FolderOpen,
   Link2,
   ListMusic,
   Music,
@@ -15,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ListenTogetherMode } from '../../hooks/useAudioPlayer';
+import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { friendsService } from '../../services/friendsService';
 import { musicService, trackToPlayerTrack } from '../../services/musicService';
@@ -95,6 +98,100 @@ export function MusicView({
   // Feedback
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [musicLibraryWidth, setMusicLibraryWidth] = useState<number>(
+    () => getAppConfig().musicLibraryWidth,
+  );
+  const [downloadDir, setDownloadDir] = useState<string>(
+    () => getAppConfig().musicDownloadDir,
+  );
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const cfg = getAppConfig();
+      setMusicLibraryWidth(cfg.musicLibraryWidth);
+      setDownloadDir(cfg.musicDownloadDir);
+    };
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
+
+  const handleStartResizeLibrary = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = musicLibraryWidth;
+    let latestW = startW;
+    const onMove = (ev: MouseEvent) => {
+      latestW = Math.min(620, Math.max(260, Math.round(startW + (ev.clientX - startX))));
+      setMusicLibraryWidth(latestW);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      void saveAppConfig({ musicLibraryWidth: latestW });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleChooseDownloadFolder = async () => {
+    const picker = window.squadElectron?.chooseDownloadFolder;
+    if (!picker) {
+      setStatusMessage('Выбор папки доступен в десктопной версии приложения');
+      return;
+    }
+    const chosen = await picker();
+    if (chosen) {
+      setDownloadDir(chosen);
+      await saveAppConfig({ musicDownloadDir: chosen });
+      setStatusMessage(`Папка для скачивания: ${chosen}`);
+    }
+  };
+
+  const handleDownloadTrack = async (track: {
+    id: string;
+    title: string;
+    artist: string;
+    source_url: string;
+  }) => {
+    setLocalError(null);
+    setStatusMessage(null);
+    setDownloadingId(track.id);
+    try {
+      const filename = `${track.artist} - ${track.title}`;
+      const dl = window.squadElectron?.downloadAudioFile;
+      if (dl) {
+        let resolvedUrl = track.source_url;
+        if (window.squadElectron?.musicResolve && !/\.(mp3|wav|ogg|m4a|flac)(\?|$)/i.test(resolvedUrl)) {
+          try {
+            const res = await window.squadElectron.musicResolve(resolvedUrl);
+            if (res.ok && res.streamUrl) resolvedUrl = res.streamUrl;
+          } catch {
+            // Keep original URL
+          }
+        }
+        const result = await dl(resolvedUrl, filename, downloadDir || undefined);
+        if (!result.ok) {
+          throw new Error(result.error ?? 'Не удалось скачать трек');
+        }
+        setStatusMessage(`Скачано: ${result.filePath}`);
+      } else {
+        const a = document.createElement('a');
+        a.href = track.source_url;
+        a.download = `${filename}.mp3`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setStatusMessage(`Запущено скачивание: ${filename}`);
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Ошибка скачивания');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const loadLibrary = useCallback(async () => {
     if (!userId || !isSupabaseConfigured()) return;
@@ -330,7 +427,17 @@ export function MusicView({
   return (
     <div className="h-full w-full flex bg-[#141417] text-[#F4F4F5] overflow-hidden">
       {/* Left Library Column */}
-      <aside className="w-56 md:w-72 lg:w-[340px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col min-w-0">
+      <aside
+        style={{ width: `${musicLibraryWidth}px` }}
+        className="relative shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col min-w-[260px] max-w-[620px]"
+      >
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Потяните для изменения ширины окна музыки"
+          onMouseDown={handleStartResizeLibrary}
+          className="absolute right-0 top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60"
+        />
         <div className="p-4 border-b border-[#2E2E34] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-mono text-xs font-semibold tracking-wide text-[#F4F4F5]">
@@ -339,6 +446,20 @@ export function MusicView({
             <span className="font-mono text-[10px] text-[#84CC16] bg-[#242429] border border-[#2E2E34] px-2 py-0.5 rounded">
               [{activeTrackCount} ТРЕКОВ]
             </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded border border-[#2E2E34] bg-[#141417] px-2.5 py-1.5 font-mono text-[10px]">
+            <span className="truncate text-[#A1A1AA]" title={downloadDir || 'Загрузки (по умолчанию)'}>
+              Папка: {downloadDir || 'Загрузки'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleChooseDownloadFolder()}
+              className="inline-flex shrink-0 items-center gap-1 border border-[#2E2E34] bg-[#242429] px-2 py-0.5 text-[#84CC16] hover:border-[#84CC16]"
+            >
+              <FolderOpen className="h-3 w-3" />
+              [ ПАПКА ]
+            </button>
           </div>
 
           <div className="relative">
@@ -486,6 +607,19 @@ export function MusicView({
                         ))}
                       </select>
                     )}
+                    <button
+                      type="button"
+                      disabled={downloadingId === track.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDownloadTrack(track);
+                      }}
+                      title="Скачать трек"
+                      aria-label={`Скачать ${track.title}`}
+                      className="h-7 w-7 shrink-0 rounded border border-[#2E2E34] bg-[#141417] flex items-center justify-center text-[#A1A1AA] hover:border-[#84CC16] hover:text-[#84CC16] disabled:opacity-40"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
                     {userId && track.uploader_id === userId && (
                       <button
                         type="button"
@@ -642,6 +776,16 @@ export function MusicView({
                                 ))}
                               </select>
                             )}
+                            <button
+                              type="button"
+                              disabled={downloadingId === track.id}
+                              onClick={() => void handleDownloadTrack(track)}
+                              title="Скачать трек"
+                              aria-label={`Скачать ${track.title}`}
+                              className="h-8 px-2 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] text-[#F4F4F5] hover:text-[#84CC16] font-mono text-[10px] flex items-center gap-1 shrink-0 disabled:opacity-40"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => void handleSaveTrack(track)}
@@ -1029,6 +1173,16 @@ export function MusicView({
                       >
                         <Play className="w-3.5 h-3.5" />
                         <span>[ ИГРАТЬ ]</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingId === item.id}
+                        onClick={() => void handleDownloadTrack(item)}
+                        title="Скачать трек"
+                        aria-label={`Скачать ${item.title}`}
+                        className="h-8 px-2.5 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] text-[#F4F4F5] hover:text-[#84CC16] font-mono text-[11px] flex items-center gap-1 disabled:opacity-40"
+                      >
+                        <Download className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"

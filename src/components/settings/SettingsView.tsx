@@ -13,13 +13,19 @@ import {
 } from 'lucide-react';
 import { getEntranceBannerEnabled, setEntranceBannerEnabled } from '../../services/shopService';
 import {
+  DEFAULT_APP_CONFIG,
+  DEFAULT_CUSTOM_THEME_COLORS,
+  DEFAULT_NAV_ORDER,
   FONT_CATALOG,
   applyFont,
   applySquareUi,
+  applyUiTheme,
   getAppConfig,
   saveAppConfig,
   type AppUserConfig,
+  type CustomThemeColors,
   type FontId,
+  type UiThemeMode,
 } from '../../lib/appConfig';
 import {
   getNotificationSettings,
@@ -43,6 +49,7 @@ export interface SettingsViewProps {
   profile: Profile;
   disableVisualAttacks: boolean;
   audioDucking: boolean;
+  streamerMode?: boolean;
   onToggleDisableVisualAttacks: (v: boolean) => void;
   onToggleAudioDucking: (v: boolean) => void;
   onUpdateProfile: (patch: Partial<Profile>) => Promise<void>;
@@ -88,6 +95,7 @@ export function SettingsView({
   profile,
   disableVisualAttacks,
   audioDucking,
+  streamerMode = false,
   onToggleDisableVisualAttacks,
   onToggleAudioDucking,
   onUpdateProfile,
@@ -419,7 +427,7 @@ export function SettingsView({
                   <div>
                     <div className="font-mono text-[10px] text-[#71717A]">УНИКАЛЬНЫЙ @ID</div>
                     <div className="font-mono text-sm font-bold text-[#84CC16]">
-                      @{profile.handle.toUpperCase()}
+                      {streamerMode ? '@***' : `@${profile.handle.toUpperCase()}`}
                     </div>
                   </div>
                   <span className="border border-[#84CC16]/40 bg-[#84CC16]/10 px-2 py-0.5 font-mono text-[10px] text-[#84CC16]">
@@ -429,7 +437,8 @@ export function SettingsView({
 
                 <div className="flex items-center justify-between border border-[#2E2E34] bg-[#18181B] px-3 py-2">
                   <div className="font-mono text-xs text-[#A1A1AA]">
-                    КОД ДРУГА: <span className="text-[#F4F4F5]">{friendCode}</span>
+                    КОД ДРУГА:{' '}
+                    <span className="text-[#F4F4F5]">{streamerMode ? '***' : friendCode}</span>
                   </div>
                   <button
                     type="button"
@@ -627,6 +636,91 @@ export function SettingsView({
 
                 <div>
                   <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
+                    Тема оформления приложения
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'dark', label: 'Стандартная' },
+                        { id: 'light', label: 'Светлая' },
+                        { id: 'custom', label: 'Настраиваемая' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          applyUiTheme(opt.id as UiThemeMode, soundConfig.customThemeColors);
+                          updateAppCfg({ uiThemeMode: opt.id as UiThemeMode });
+                        }}
+                        className={`border px-2 py-2 font-mono text-[10px] font-bold transition-colors ${
+                          soundConfig.uiThemeMode === opt.id
+                            ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                            : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {soundConfig.uiThemeMode === 'custom' && (
+                    <div className="mt-2 space-y-2 border border-[#2E2E34] bg-[#18181B] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] font-bold uppercase text-[#84CC16]">
+                          Цвета каждого блока
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reset = { ...DEFAULT_CUSTOM_THEME_COLORS };
+                            applyUiTheme('custom', reset);
+                            updateAppCfg({ customThemeColors: reset });
+                          }}
+                          className="border border-[#2E2E34] bg-[#242429] px-2 py-0.5 font-mono text-[10px] text-[#A1A1AA] hover:text-[#F4F4F5]"
+                        >
+                          [ Сбросить цвета ]
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            { key: 'bgDeep', label: 'Основной фон' },
+                            { key: 'bgSurface', label: 'Боковые панели и шапка' },
+                            { key: 'bgElevated', label: 'Карточки и поля' },
+                            { key: 'border', label: 'Границы блоков' },
+                            { key: 'textPrimary', label: 'Основной текст' },
+                            { key: 'accent', label: 'Главный акцент' },
+                            { key: 'accentSecondary', label: 'Второй акцент' },
+                          ] as Array<{ key: keyof CustomThemeColors; label: string }>
+                        ).map((field) => (
+                          <label
+                            key={field.key}
+                            className="flex items-center justify-between gap-2 border border-[#2E2E34] bg-[#242429] px-2.5 py-1.5 font-mono text-[10px] text-[#F4F4F5]"
+                          >
+                            <span>{field.label}</span>
+                            <input
+                              type="color"
+                              value={soundConfig.customThemeColors[field.key]}
+                              onChange={(e) => {
+                                const nextColors = {
+                                  ...soundConfig.customThemeColors,
+                                  [field.key]: e.target.value,
+                                };
+                                applyUiTheme('custom', nextColors);
+                                updateAppCfg({ customThemeColors: nextColors });
+                              }}
+                              className="h-6 w-8 cursor-pointer border border-[#2E2E34] bg-[#141417]"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
                     Цветовая тема терминала
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -675,6 +769,65 @@ export function SettingsView({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Лёгкий градиент верхней панели
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Включает или выключает градиент в шапке SQUAD_NET
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Градиент верхней панели"
+                    aria-checked={soundConfig.titlebarGradient}
+                    onClick={() => {
+                      updateAppCfg({ titlebarGradient: !soundConfig.titlebarGradient });
+                    }}
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      soundConfig.titlebarGradient
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        soundConfig.titlebarGradient
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Раскладка и размеры панелей
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Кнопки меню слева можно перетаскивать мышкой, а ширину панелей менять за край
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateAppCfg({
+                        navOrder: [...DEFAULT_NAV_ORDER],
+                        chatSidebarWidth: DEFAULT_APP_CONFIG.chatSidebarWidth,
+                        musicLibraryWidth: DEFAULT_APP_CONFIG.musicLibraryWidth,
+                        playerHeight: DEFAULT_APP_CONFIG.playerHeight,
+                      });
+                      setStatusMessage('Размеры панелей и порядок кнопок сброшены');
+                    }}
+                    className="shrink-0 border border-[#FB923C]/60 bg-[#FB923C]/10 px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
+                  >
+                    [ СБРОСИТЬ РАСКЛАДКУ ]
+                  </button>
                 </div>
 
                 <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">

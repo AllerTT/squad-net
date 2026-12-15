@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Play,
   Pause,
@@ -11,6 +11,7 @@ import {
   Music,
   BookmarkPlus,
 } from 'lucide-react';
+import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import {
   getVisualizerBarAppearance,
   type VisualizerPresetId,
@@ -61,7 +62,32 @@ export function PlayerBar({
   const [peaks, setPeaks] = useState<number[]>(() => Array.from({ length: BAR_COUNT }, () => 0));
   const [rgbPhase, setRgbPhase] = useState(0);
   const [bassLevel, setBassLevel] = useState(0);
+  const [playerHeight, setPlayerHeight] = useState<number>(() => getAppConfig().playerHeight);
   const peaksRef = useRef<number[]>(Array.from({ length: BAR_COUNT }, () => 0));
+
+  useEffect(() => {
+    const sync = () => setPlayerHeight(getAppConfig().playerHeight);
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
+
+  const handleStartResize = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = playerHeight;
+    let latestH = startH;
+    const onMove = (ev: MouseEvent) => {
+      latestH = Math.min(150, Math.max(68, Math.round(startH + (startY - ev.clientY))));
+      setPlayerHeight(latestH);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      void saveAppConfig({ playerHeight: latestH });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   useEffect(() => {
     if (!isPlaying) {
@@ -128,8 +154,16 @@ export function PlayerBar({
   return (
     <footer
       aria-label="Аудиоплеер"
-      className="min-h-[78px] shrink-0 bg-[#18181B] border-t border-[#2E2E34] px-3 lg:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-4 select-none"
+      style={{ minHeight: `${playerHeight}px` }}
+      className="relative shrink-0 bg-[#18181B] border-t border-[#2E2E34] px-3 lg:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-4 select-none"
     >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        title="Потяните вверх/вниз для изменения размера плеера"
+        onMouseDown={handleStartResize}
+        className="absolute left-0 right-0 top-0 h-1 cursor-row-resize hover:bg-[#84CC16]/60"
+      />
       {/* Track Info */}
       <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 w-48 lg:w-auto lg:min-w-[200px] lg:max-w-[260px]">
         <div

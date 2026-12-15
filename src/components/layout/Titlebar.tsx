@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Check, Download, Eye, EyeOff, Minus, RotateCcw, Square, UserPlus, X } from 'lucide-react';
+import { getAppConfig } from '../../lib/appConfig';
 import { formatUpdaterBadgeLabel, type UpdaterBannerState } from '../../lib/updaterState';
 import type { Friendship } from '../../types/domain';
 
@@ -31,6 +32,15 @@ export function Titlebar({
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const [respondError, setRespondError] = useState<string | null>(null);
+  const [titlebarGradient, setTitlebarGradient] = useState<boolean>(
+    () => getAppConfig().titlebarGradient,
+  );
+
+  useEffect(() => {
+    const sync = () => setTitlebarGradient(getAppConfig().titlebarGradient);
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
   const notifRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -83,7 +93,13 @@ export function Titlebar({
   const isUpdateDownloading = updaterState?.status === 'downloading';
 
   return (
-    <header className="h-10 shrink-0 bg-[#141417] border-b border-[#2E2E34] px-2.5 lg:px-3 flex items-center justify-between gap-2 select-none app-drag-region min-w-0">
+    <header
+      className={`h-10 shrink-0 border-b border-[#2E2E34] px-2.5 lg:px-3 flex items-center justify-between gap-2 select-none app-drag-region min-w-0 ${
+        titlebarGradient
+          ? 'bg-gradient-to-r from-[#141417] via-[#1C2418] to-[#241C16]'
+          : 'bg-[#141417]'
+      }`}
+    >
       <div className="flex items-center gap-2 lg:gap-3 min-w-0">
         <div className="hidden sm:flex items-center gap-1.5 app-no-drag shrink-0">
           <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />

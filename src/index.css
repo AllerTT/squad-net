@@ -80,6 +80,54 @@ html.squad-square-ui input[type='range'].accent-\[\#FB923C\]::-webkit-slider-thu
   background: #fb923c;
 }
 
+/* Light & Custom theme overrides for hardcoded Tailwind surface/text classes */
+html.squad-theme-light .bg-\[\#141417\],
+html.squad-theme-custom .bg-\[\#141417\] {
+  background-color: var(--bg-deep) !important;
+}
+
+html.squad-theme-light .bg-\[\#18181B\],
+html.squad-theme-custom .bg-\[\#18181B\] {
+  background-color: var(--bg-surface) !important;
+}
+
+html.squad-theme-light .bg-\[\#1E1E22\],
+html.squad-theme-light .bg-\[\#242429\],
+html.squad-theme-custom .bg-\[\#1E1E22\],
+html.squad-theme-custom .bg-\[\#242429\] {
+  background-color: var(--bg-elevated) !important;
+}
+
+html.squad-theme-light .border-\[\#2E2E34\],
+html.squad-theme-custom .border-\[\#2E2E34\] {
+  border-color: var(--border-subtle) !important;
+}
+
+html.squad-theme-light .text-\[\#F4F4F5\],
+html.squad-theme-custom .text-\[\#F4F4F5\] {
+  color: var(--text-primary) !important;
+}
+
+html.squad-theme-light .text-\[\#A1A1AA\] {
+  color: #52525b !important;
+}
+
+html.squad-theme-light .text-\[\#71717A\] {
+  color: #71717a !important;
+}
+
+html.squad-theme-custom .text-\[\#84CC16\] {
+  color: var(--accent-lime) !important;
+}
+
+html.squad-theme-custom .border-\[\#84CC16\] {
+  border-color: var(--accent-lime) !important;
+}
+
+html.squad-theme-custom .text-\[\#FB923C\] {
+  color: var(--accent-orange) !important;
+}
+
 @keyframes squad-screen-shake {
   0%, 100% { transform: translate(0, 0) rotate(0deg); }
   15% { transform: translate(-5px, 3px) rotate(-0.4deg); }

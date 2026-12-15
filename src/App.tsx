@@ -14,6 +14,7 @@ import { useVoiceChannel, type VoiceInvitePayload } from './hooks/useVoiceChanne
 import {
   applyFont,
   applySquareUi,
+  applyUiTheme,
   clearAuthSession,
   getAppConfig,
   getSavedSession,
@@ -466,7 +467,8 @@ export function App() {
         const config = await loadAppConfig();
         if (!active) return;
         applyFont(config.fontId);
-      applySquareUi(config.squareUi);
+        applySquareUi(config.squareUi);
+        applyUiTheme(config.uiThemeMode, config.customThemeColors);
         setDisableVisualAttacks(config.disableVisualAttacks);
         setAudioDucking(config.audioDucking);
         setStreamerMode(config.streamerMode);
@@ -1003,6 +1005,7 @@ export function App() {
               profile={currentUser}
               disableVisualAttacks={disableVisualAttacks}
               audioDucking={audioDucking}
+              streamerMode={streamerMode}
               onToggleDisableVisualAttacks={handleToggleDisableVisualAttacks}
               onToggleAudioDucking={handleToggleAudioDucking}
               onUpdateProfile={handleUpdateProfile}

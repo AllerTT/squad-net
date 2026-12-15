@@ -9,6 +9,7 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import {
   Bot,
@@ -23,6 +24,8 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Monitor,
+  MonitorOff,
   PhoneCall,
   PhoneOff,
   Send,
@@ -37,7 +40,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getAppConfig } from '../../lib/appConfig';
+import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import { getEffectiveProfileStatus } from '../../lib/presence';
 import {
   canTriggerGaussAuto,
@@ -182,8 +185,36 @@ export function ChatsView({
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false);
   const [isMembersPopoverOpen, setIsMembersPopoverOpen] = useState(false);
   const [isVoicePanelOpen, setIsVoicePanelOpen] = useState(false);
+  const [isVoiceStageCollapsed, setIsVoiceStageCollapsed] = useState(false);
   const [voicePanelRoomId, setVoicePanelRoomId] = useState<string | null>(null);
+  const [chatSidebarWidth, setChatSidebarWidth] = useState<number>(
+    () => getAppConfig().chatSidebarWidth,
+  );
   const membersPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const sync = () => setChatSidebarWidth(getAppConfig().chatSidebarWidth);
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
+
+  const handleStartResizeSidebar = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = chatSidebarWidth;
+    let latestW = startW;
+    const onMove = (ev: MouseEvent) => {
+      latestW = Math.min(460, Math.max(220, Math.round(startW + (ev.clientX - startX))));
+      setChatSidebarWidth(latestW);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      void saveAppConfig({ chatSidebarWidth: latestW });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const fallbackVoice = useVoiceChannel({
     userId: voiceProp ? '' : currentUser.id,
@@ -526,14 +557,22 @@ export function ChatsView({
     }
   }, [activeRoomId, onActiveRoomChange]);
 
+  const handleMarkActiveRoomRead = useCallback(() => {
+    if (!activeRoomId) return;
+    setRooms((prev) =>
+      prev.map((r) => (r.id === activeRoomId ? { ...r, unread_count: 0 } : r)),
+    );
+    void chatService.markRoomRead(activeRoomId, currentUser.id).catch(() => {});
+  }, [activeRoomId, currentUser.id]);
+
   const loadMessages = useCallback(async (roomId: string) => {
+    setRooms((prev) =>
+      prev.map((r) => (r.id === roomId ? { ...r, unread_count: 0 } : r)),
+    );
     try {
       const list = await chatService.fetchMessages(roomId);
       setMessages(list);
       await chatService.markRoomRead(roomId, currentUser.id);
-      setRooms((prev) =>
-        prev.map((r) => (r.id === roomId ? { ...r, unread_count: 0 } : r)),
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось загрузить сообщения');
     }
@@ -1911,22 +1950,121 @@ export function ChatsView({
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#141417]">
-      <RoomList
-        currentUserId={currentUser.id}
-        friends={friends}
-        rooms={rooms}
-        activeRoomId={activeRoomId}
-        pendingRequestsCount={
-          pendingFriendships.filter((f) => f.addressee_id === currentUser.id).length
-        }
-        streamerMode={streamerMode}
-        onSelectRoom={(id) => setActiveRoomId(id)}
-        onSelectFriendDm={(friendId) => void handleSelectFriendDm(friendId)}
-        onOpenCreateRoom={() => setIsCreateRoomOpen(true)}
-        onJoinRoomByCode={handleJoinRoomByCode}
-        onOpenAddFriend={() => setIsAddFriendOpen(true)}
-        onOpenUserProfile={(prof) => setSelectedProfileUser(prof)}
-      />
+      <div
+        style={{ width: `${chatSidebarWidth}px` }}
+        className="relative flex h-full shrink-0 flex-col border-r border-[#2E2E34] bg-[#18181B] min-w-[220px] max-w-[460px]"
+      >
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Потяните для изменения ширины списка чатов"
+          onMouseDown={handleStartResizeSidebar}
+          className="absolute right-0 top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60"
+        />
+        <RoomList
+          currentUserId={currentUser.id}
+          friends={friends}
+          rooms={rooms}
+          activeRoomId={activeRoomId}
+          pendingRequestsCount={
+            pendingFriendships.filter((f) => f.addressee_id === currentUser.id).length
+          }
+          streamerMode={streamerMode}
+          onSelectRoom={(id) => setActiveRoomId(id)}
+          onSelectFriendDm={(friendId) => void handleSelectFriendDm(friendId)}
+          onOpenCreateRoom={() => setIsCreateRoomOpen(true)}
+          onJoinRoomByCode={handleJoinRoomByCode}
+          onOpenAddFriend={() => setIsAddFriendOpen(true)}
+          onOpenUserProfile={(prof) => setSelectedProfileUser(prof)}
+        />
+
+        {/* Discord-style Voice Connection Dock */}
+        {(voice.isConnected || voice.outgoingRings.length > 0) && (
+          <div className="shrink-0 border-t border-[#84CC16]/40 bg-[#141417] p-2.5 font-mono">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#84CC16]">
+                  <span className="h-2 w-2 rounded-full bg-[#84CC16] animate-pulse" />
+                  <span>{voice.isConnected ? 'ГОЛОС ПОДКЛЮЧЁН' : 'ВЫЗОВ...'}</span>
+                </div>
+                <div className="truncate text-[10px] text-[#A1A1AA]">
+                  {(() => {
+                    const vr = rooms.find((r) => r.id === voice.activeVoiceRoomId);
+                    if (!vr) return 'Голосовой канал';
+                    if (vr.type === 'group') return `#${vr.name || 'комната'}`;
+                    const other = vr.members.find((m) => m.user_id !== currentUser.id)?.profile;
+                    return other ? other.display_name || `@${other.handle}` : 'Личный звонок';
+                  })()}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void voice.leaveVoice()}
+                title="Отключиться от войса"
+                className="border border-red-500/60 bg-red-500/15 p-1.5 text-red-400 hover:bg-red-500 hover:text-[#141417]"
+              >
+                <PhoneOff className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-4 gap-1">
+              <button
+                type="button"
+                onClick={voice.toggleMute}
+                title={voice.isMuted ? 'Включить микрофон' : 'Выключить микрофон'}
+                className={`flex items-center justify-center border py-1 text-[10px] ${
+                  voice.isMuted
+                    ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                    : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
+                }`}
+              >
+                {voice.isMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={voice.toggleDeafen}
+                title={voice.isDeafened ? 'Включить звук' : 'Выключить звук'}
+                className={`flex items-center justify-center border py-1 text-[10px] ${
+                  voice.isDeafened
+                    ? 'border-[#FB923C] bg-[#FB923C]/15 text-[#FB923C]'
+                    : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
+                }`}
+              >
+                {voice.isDeafened ? <HeadphoneOff className="h-3.5 w-3.5" /> : <Headphones className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (voice.isScreenSharing) {
+                    voice.stopScreenShare();
+                  } else {
+                    setVoicePanelRoomId(voice.activeVoiceRoomId ?? activeRoomId);
+                    setIsVoicePanelOpen(true);
+                  }
+                }}
+                title={voice.isScreenSharing ? 'Остановить стрим' : 'Демонстрация экрана'}
+                className={`flex items-center justify-center border py-1 text-[10px] ${
+                  voice.isScreenSharing
+                    ? 'border-[#84CC16] bg-[#84CC16]/20 text-[#84CC16]'
+                    : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
+                }`}
+              >
+                {voice.isScreenSharing ? <MonitorOff className="h-3.5 w-3.5" /> : <Monitor className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoicePanelRoomId(voice.activeVoiceRoomId ?? activeRoomId);
+                  setIsVoicePanelOpen(true);
+                }}
+                title="Открыть настройки войса и лог"
+                className="flex items-center justify-center border border-[#2E2E34] bg-[#242429] py-1 text-[10px] text-[#84CC16] hover:border-[#84CC16]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <section
         onDragEnter={handleDragEnter}
@@ -1994,11 +2132,15 @@ export function ChatsView({
                 <button
                   type="button"
                   onClick={() => {
+                    if (voice.isConnected && voice.activeVoiceRoomId === activeRoom.id) {
+                      setIsVoiceStageCollapsed((v) => !v);
+                      return;
+                    }
                     if (activeRoom.type === 'dm') {
                       const other = activeRoom.members.find(
                         (m) => m.user_id !== currentUser.id,
                       )?.profile;
-                      if (other && !(voice.isConnected && voice.activeVoiceRoomId === activeRoom.id)) {
+                      if (other) {
                         void voice.startCall({
                           roomId: activeRoom.id,
                           roomType: 'dm',
@@ -2006,9 +2148,10 @@ export function ChatsView({
                           inputDeviceId: getAppConfig().voiceInputDeviceId,
                         });
                       }
+                    } else {
+                      void voice.joinVoice(activeRoom.id, getAppConfig().voiceInputDeviceId);
                     }
-                    setVoicePanelRoomId(activeRoom.id);
-                    setIsVoicePanelOpen(true);
+                    setIsVoiceStageCollapsed(false);
                   }}
                   title={activeRoom.type === 'dm' ? 'Позвонить другу' : 'Открыть голосовой чат комнаты'}
                   className={`flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] font-bold transition-colors ${
@@ -2347,6 +2490,93 @@ export function ChatsView({
         )}
 
         {activeRoom &&
+          voice.isConnected &&
+          voice.activeVoiceRoomId === activeRoom.id &&
+          !isVoiceStageCollapsed && (
+            <div className="border-b border-[#84CC16]/40 bg-[#18181B] px-4 py-3 font-mono">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#84CC16]">
+                  <span className="h-2 w-2 rounded-full bg-[#84CC16] animate-pulse" />
+                  <span>ГОЛОСОВОЙ КАНАЛ ({voice.participants.length})</span>
+                  {voice.voiceError && (
+                    <span className="text-red-400">— {voice.voiceError}</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoicePanelRoomId(activeRoom.id);
+                      setIsVoicePanelOpen(true);
+                    }}
+                    className="border border-[#2E2E34] bg-[#242429] px-2 py-1 text-[10px] text-[#F4F4F5] hover:border-[#84CC16]"
+                  >
+                    [ ДЕМКА / ЛОГ ]
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsVoiceStageCollapsed(true)}
+                    className="border border-[#2E2E34] bg-[#242429] px-2 py-1 text-[10px] text-[#A1A1AA] hover:text-[#F4F4F5]"
+                  >
+                    [ СВЕРНУТЬ ]
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {voice.participants.map((p) => (
+                  <div
+                    key={p.userId}
+                    className={`flex items-center gap-2 border px-2.5 py-1.5 text-xs ${
+                      p.isSpeaking
+                        ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#F4F4F5]'
+                        : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA]'
+                    }`}
+                  >
+                    <span className="font-bold">
+                      {streamerMode ? '***' : p.displayName || `@${p.handle}`}
+                    </span>
+                    {p.isMuted && <MicOff className="h-3 w-3 text-red-400" />}
+                    {p.isDeafened && <HeadphoneOff className="h-3 w-3 text-[#FB923C]" />}
+                    {p.isScreenSharing && <Monitor className="h-3 w-3 text-[#84CC16]" />}
+                  </div>
+                ))}
+              </div>
+
+              {Object.entries(voice.remoteScreenStreams).map(([peerId, stream]) => {
+                const peer = voice.participants.find((u) => u.userId === peerId);
+                const peerName = streamerMode
+                  ? '***'
+                  : peer?.displayName || (peer?.handle ? `@${peer.handle}` : 'Экран');
+                return (
+                  <div key={peerId} className="mt-2 border border-[#2E2E34] bg-[#141417] p-2">
+                    <div className="mb-1 flex items-center justify-between text-[10px] text-[#84CC16]">
+                      <span>СТРИМ: {peerName}</span>
+                      <button
+                        type="button"
+                        onClick={() => openScreenPopoutWindow(stream, `Стрим: ${peerName}`)}
+                        className="border border-[#2E2E34] bg-[#242429] px-2 py-0.5 text-[#F4F4F5] hover:border-[#84CC16]"
+                      >
+                        [ В ОТДЕЛЬНОМ ОКНЕ ]
+                      </button>
+                    </div>
+                    <video
+                      autoPlay
+                      playsInline
+                      ref={(el) => {
+                        if (el && el.srcObject !== stream) {
+                          el.srcObject = stream;
+                        }
+                      }}
+                      className="max-h-56 w-full bg-black object-contain"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+        {activeRoom &&
           activeRoomVoiceParticipants.length > 0 &&
           !(voice.isConnected && voice.activeVoiceRoomId === activeRoom.id) && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#84CC16]/50 bg-[#18181B] px-4 py-2 font-mono text-xs">
@@ -2423,6 +2653,7 @@ export function ChatsView({
             verifyingMissionId={verifyingMissionId}
             onVerifyMissionScreenshot={handleVerifyMissionScreenshot}
             onClaimMission={handleClaimMission}
+            onMarkRoomRead={handleMarkActiveRoomRead}
           />
         </div>
 

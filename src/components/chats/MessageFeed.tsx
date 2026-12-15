@@ -71,6 +71,7 @@ export interface MessageFeedProps {
   verifyingMissionId?: string | null;
   onVerifyMissionScreenshot?: (mission: { id: string; title: string; description: string }, file: File) => Promise<void>;
   onClaimMission?: (missionId: string, verdict?: string) => Promise<void>;
+  onMarkRoomRead?: () => void;
 }
 
 const QUICK_EMOJIS = ['🔥', '💀', '⚡', '🎯', '😂', '👍'];
@@ -239,6 +240,7 @@ export function MessageFeed({
   verifyingMissionId = null,
   onVerifyMissionScreenshot,
   onClaimMission,
+  onMarkRoomRead,
 }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -276,6 +278,7 @@ export function MessageFeed({
       setIsScrolledUp(false);
       setUnreadBelowCount(0);
       bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+      onMarkRoomRead?.();
       return;
     }
 
@@ -305,6 +308,7 @@ export function MessageFeed({
     setIsScrolledUp(up);
     if (!up) {
       setUnreadBelowCount(0);
+      onMarkRoomRead?.();
     }
   };
 
@@ -313,6 +317,7 @@ export function MessageFeed({
     isScrolledUpRef.current = false;
     setIsScrolledUp(false);
     setUnreadBelowCount(0);
+    onMarkRoomRead?.();
   };
 
   const containerAttackClass =

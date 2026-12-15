@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { UserStatus } from '../../types/domain';
 import type { TabId } from '../../types/navigation';
+import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
 
 interface NavRailProps {
   activeTab: TabId;
@@ -94,7 +95,15 @@ export function NavRail({
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const [gameDraft, setGameDraft] = useState(userPlayingGame ?? '');
+  const [navOrder, setNavOrder] = useState<TabId[]>(() => getAppConfig().navOrder);
+  const [dragTabId, setDragTabId] = useState<TabId | null>(null);
   const statusContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const sync = () => setNavOrder(getAppConfig().navOrder);
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
 
   useEffect(() => {
     setGameDraft(userPlayingGame ?? '');
@@ -148,7 +157,10 @@ export function NavRail({
   return (
     <aside className="w-[76px] md:w-[92px] shrink-0 bg-[#18181B] border-r border-[#2E2E34] flex flex-col items-center justify-between py-3 px-1.5 md:px-2 select-none">
       <nav aria-label="Основная навигация" className="w-full flex flex-col gap-2">
-        {NAV_ITEMS.map((item) => {
+        {navOrder
+          .map((id) => NAV_ITEMS.find((item) => item.id === id))
+          .filter((item): item is NavItem => Boolean(item))
+          .map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           const showBadge = item.id === 'chats' && unreadCount > 0;
@@ -157,6 +169,25 @@ export function NavRail({
             <button
               key={item.id}
               type="button"
+              draggable
+              onDragStart={() => setDragTabId(item.id)}
+              onDragOver={(e) => {
+                if (dragTabId && dragTabId !== item.id) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (!dragTabId || dragTabId === item.id) return;
+                const next = [...navOrder];
+                const fromIdx = next.indexOf(dragTabId);
+                const toIdx = next.indexOf(item.id);
+                if (fromIdx === -1 || toIdx === -1) return;
+                next.splice(fromIdx, 1);
+                next.splice(toIdx, 0, dragTabId);
+                setNavOrder(next);
+                setDragTabId(null);
+                void saveAppConfig({ navOrder: next });
+              }}
+              onDragEnd={() => setDragTabId(null)}
               onClick={() => onTabChange(item.id)}
               aria-current={isActive ? 'page' : undefined}
               className={`relative w-full py-2.5 px-1.5 rounded-lg border flex flex-col items-center justify-center gap-1.5 transition-all ${
