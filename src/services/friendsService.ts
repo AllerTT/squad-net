@@ -1,5 +1,5 @@
 import { normalizeHandle } from '../lib/handles';
-import { requireSupabase } from '../lib/supabase';
+import { getSessionUserFast, requireSupabase } from '../lib/supabase';
 import { mapSupabaseErrorToRussian } from '../lib/supabaseErrors';
 import type { Friendship, Profile } from '../types/domain';
 
@@ -32,12 +32,9 @@ export const friendsService = {
 
   async sendFriendRequest(targetUserId: string): Promise<Friendship> {
     const client = requireSupabase();
-    const {
-      data: { user },
-      error: authError,
-    } = await client.auth.getUser();
+    const user = await getSessionUserFast(client);
 
-    if (authError || !user) {
+    if (!user) {
       throw new Error('Требуется авторизация');
     }
 

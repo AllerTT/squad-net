@@ -114,6 +114,7 @@ export function App() {
   const [updaterDownloadUrl, setUpdaterDownloadUrl] = useState<string | null>(null);
   const [sessionExpiredReason, setSessionExpiredReason] = useState<string | null>(null);
   const explicitLogoutRef = useRef(false);
+  const lastSessionRecoveryAtRef = useRef(0);
 
   const voice = useVoiceChannel({
     userId: currentUser?.id ?? '',
@@ -512,7 +513,12 @@ export function App() {
           setCurrentUser(null);
           return;
         }
-        // Recover silently if Supabase emitted SIGNED_OUT during a transient refresh hiccup
+        // Recover silently if Supabase emitted SIGNED_OUT during a transient refresh hiccup (max once per 60s)
+        const now = Date.now();
+        if (now - lastSessionRecoveryAtRef.current < 60_000) {
+          return;
+        }
+        lastSessionRecoveryAtRef.current = now;
         void (async () => {
           const cfg = getAppConfig();
           const saved = cfg.rememberMe ? (cfg.savedSession ?? (await getSavedSession())) : null;

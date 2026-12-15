@@ -1,5 +1,5 @@
 import { compressImageFile } from '../lib/imageCompression';
-import { requireSupabase } from '../lib/supabase';
+import { getSessionUserFast, requireSupabase } from '../lib/supabase';
 import { mapSupabaseErrorToRussian } from '../lib/supabaseErrors';
 import type { StickerOrMeme, StickerOrMemeKind } from '../types/domain';
 
@@ -27,12 +27,9 @@ export const memeService = {
     options?: { temp?: boolean },
   ): Promise<string> {
     const client = requireSupabase();
-    const {
-      data: { user },
-      error: authError,
-    } = await client.auth.getUser();
+    const user = await getSessionUserFast(client);
 
-    if (authError || !user) {
+    if (!user) {
       throw new Error('Требуется авторизация');
     }
 
@@ -70,12 +67,9 @@ export const memeService = {
     options?: { temp?: boolean; prefix?: string },
   ): Promise<string> {
     const client = requireSupabase();
-    const {
-      data: { user },
-      error: authError,
-    } = await client.auth.getUser();
+    const user = await getSessionUserFast(client);
 
-    if (authError || !user) {
+    if (!user) {
       throw new Error('Требуется авторизация');
     }
 
@@ -120,12 +114,9 @@ export const memeService = {
     _roomId: string | null = null,
   ): Promise<StickerOrMeme> {
     const client = requireSupabase();
-    const {
-      data: { user },
-      error: authError,
-    } = await client.auth.getUser();
+    const user = await getSessionUserFast(client);
 
-    if (authError || !user) {
+    if (!user) {
       throw new Error('Требуется авторизация');
     }
 
@@ -175,12 +166,9 @@ export const memeService = {
     roomId: string | null = null,
   ): Promise<StickerOrMeme> {
     const client = requireSupabase();
-    const {
-      data: { user },
-      error: authError,
-    } = await client.auth.getUser();
+    const user = await getSessionUserFast(client);
 
-    if (authError || !user) {
+    if (!user) {
       throw new Error('Требуется авторизация');
     }
 

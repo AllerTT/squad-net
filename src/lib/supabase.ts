@@ -24,3 +24,12 @@ export function requireSupabase(): SupabaseClient {
   }
   return supabase;
 }
+
+export async function getSessionUserFast(client: SupabaseClient) {
+  const { data: sessionData } = await client.auth.getSession();
+  if (sessionData.session?.user) {
+    return sessionData.session.user;
+  }
+  const { data: userData } = await client.auth.getUser();
+  return userData.user ?? null;
+}
