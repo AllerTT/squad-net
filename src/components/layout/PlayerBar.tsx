@@ -12,7 +12,7 @@ import {
   BookmarkPlus,
   GripVertical,
 } from 'lucide-react';
-import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
+import { DEFAULT_APP_CONFIG, getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import {
   getVisualizerBarAppearance,
   type VisualizerPresetId,
@@ -67,13 +67,28 @@ export function PlayerBar({
   const [rgbPhase, setRgbPhase] = useState(0);
   const [bassLevel, setBassLevel] = useState(0);
   const [playerHeight, setPlayerHeight] = useState<number>(() => getAppConfig().playerHeight);
+  const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
+    () => getAppConfig().enableDragLayout,
+  );
+  const [enableResizeLayout, setEnableResizeLayout] = useState<boolean>(
+    () => getAppConfig().enableResizeLayout,
+  );
   const peaksRef = useRef<number[]>(Array.from({ length: BAR_COUNT }, () => 0));
 
   useEffect(() => {
-    const sync = () => setPlayerHeight(getAppConfig().playerHeight);
+    const sync = () => {
+      const cfg = getAppConfig();
+      setPlayerHeight(cfg.playerHeight);
+      setEnableDragLayout(cfg.enableDragLayout);
+      setEnableResizeLayout(cfg.enableResizeLayout);
+    };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
+
+  const effectivePlayerHeight = enableResizeLayout
+    ? playerHeight
+    : DEFAULT_APP_CONFIG.playerHeight;
 
   const handleStartResize = (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -162,19 +177,23 @@ export function PlayerBar({
         className="w-[228px] shrink-0 h-full bg-[#18181B] border-x border-[#2E2E34] p-3 flex flex-col justify-between gap-3 select-none overflow-y-auto"
       >
         <div className="flex items-center justify-between gap-2 border-b border-[#2E2E34] pb-2">
-          <div
-            draggable
-            title="Перетащите плеер к любому краю экрана"
-            onDragStart={(e) => {
-              e.dataTransfer.setData('text/plain', 'dock:player');
-              onStartDockDrag?.();
-            }}
-            onDragEnd={() => onEndDockDrag?.()}
-            className="flex items-center gap-1 cursor-grab active:cursor-grabbing font-mono text-[10px] font-bold text-[#71717A] hover:text-[#84CC16]"
-          >
-            <GripVertical className="h-3.5 w-3.5" />
-            <span>[ ПЛЕЕР ]</span>
-          </div>
+          {enableDragLayout ? (
+            <div
+              draggable
+              title="Перетащите плеер к любому краю экрана"
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', 'dock:player');
+                onStartDockDrag?.();
+              }}
+              onDragEnd={() => onEndDockDrag?.()}
+              className="flex items-center gap-1 cursor-grab active:cursor-grabbing font-mono text-[10px] font-bold text-[#71717A] hover:text-[#84CC16]"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+              <span>[ ПЛЕЕР ]</span>
+            </div>
+          ) : (
+            <span className="font-mono text-[10px] font-bold text-[#71717A]">[ ПЛЕЕР ]</span>
+          )}
           <span
             className={`font-mono text-[9px] px-1.5 py-0.5 rounded border ${
               isPlaying
@@ -350,30 +369,34 @@ export function PlayerBar({
   return (
     <footer
       aria-label="Аудиоплеер"
-      style={{ minHeight: `${playerHeight}px` }}
+      style={{ minHeight: `${effectivePlayerHeight}px` }}
       className="relative shrink-0 bg-[#18181B] border-y border-[#2E2E34] px-3 lg:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-4 select-none"
     >
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        title="Потяните вверх/вниз для изменения размера плеера"
-        onMouseDown={handleStartResize}
-        className="absolute left-0 right-0 top-0 h-1 cursor-row-resize hover:bg-[#84CC16]/60"
-      />
+      {enableResizeLayout && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          title="Потяните вверх/вниз для изменения размера плеера"
+          onMouseDown={handleStartResize}
+          className="absolute left-0 right-0 top-0 h-1 cursor-row-resize hover:bg-[#84CC16]/60"
+        />
+      )}
       {/* Track Info */}
       <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 w-48 lg:w-auto lg:min-w-[200px] lg:max-w-[260px]">
-        <div
-          draggable
-          title="Перетащите плеер к любому краю экрана (верх, низ, лево, право)"
-          onDragStart={(e) => {
-            e.dataTransfer.setData('text/plain', 'dock:player');
-            onStartDockDrag?.();
-          }}
-          onDragEnd={() => onEndDockDrag?.()}
-          className="cursor-grab active:cursor-grabbing text-[#52525B] hover:text-[#84CC16] shrink-0"
-        >
-          <GripVertical className="h-4 w-4" />
-        </div>
+        {enableDragLayout && (
+          <div
+            draggable
+            title="Перетащите плеер к любому краю экрана (верх, низ, лево, право)"
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', 'dock:player');
+              onStartDockDrag?.();
+            }}
+            onDragEnd={() => onEndDockDrag?.()}
+            className="cursor-grab active:cursor-grabbing text-[#52525B] hover:text-[#84CC16] shrink-0"
+          >
+            <GripVertical className="h-4 w-4" />
+          </div>
+        )}
         <div
           style={
             bassPulseEnabled && isPlaying

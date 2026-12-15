@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { UserStatus } from '../../types/domain';
 import type { TabId } from '../../types/navigation';
-import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
+import { DEFAULT_NAV_ORDER, getAppConfig, saveAppConfig } from '../../lib/appConfig';
 
 interface NavRailProps {
   activeTab: TabId;
@@ -103,11 +103,18 @@ export function NavRail({
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const [gameDraft, setGameDraft] = useState(userPlayingGame ?? '');
   const [navOrder, setNavOrder] = useState<TabId[]>(() => getAppConfig().navOrder);
+  const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
+    () => getAppConfig().enableDragLayout,
+  );
   const [dragTabId, setDragTabId] = useState<TabId | null>(null);
   const statusContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const sync = () => setNavOrder(getAppConfig().navOrder);
+    const sync = () => {
+      const cfg = getAppConfig();
+      setNavOrder(cfg.navOrder);
+      setEnableDragLayout(cfg.enableDragLayout);
+    };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
@@ -161,7 +168,8 @@ export function NavRail({
           : userStatus === 'НЕ БЕСПОКОИТЬ'
             ? 'text-red-400'
             : 'text-[#84CC16]';
-  const orderedNavItems = navOrder
+  const effectiveOrder = enableDragLayout ? navOrder : DEFAULT_NAV_ORDER;
+  const orderedNavItems = effectiveOrder
     .map((id) => NAV_ITEMS.find((item) => item.id === id))
     .filter((item): item is NavItem => Boolean(item));
 
@@ -169,18 +177,20 @@ export function NavRail({
     return (
       <aside className="w-full shrink-0 bg-[#18181B] border-y border-[#2E2E34] px-3 py-1.5 flex items-center justify-between gap-3 select-none">
         <div className="flex items-center gap-2 min-w-0">
-          <div
-            draggable
-            title="Перетащите панель навигации к любому краю экрана"
-            onDragStart={(e) => {
-              e.dataTransfer.setData('text/plain', 'dock:nav');
-              onStartDockDrag?.();
-            }}
-            onDragEnd={() => onEndDockDrag?.()}
-            className="cursor-grab active:cursor-grabbing text-[#71717A] hover:text-[#84CC16] p-1"
-          >
-            <GripHorizontal className="h-4 w-4" />
-          </div>
+          {enableDragLayout && (
+            <div
+              draggable
+              title="Перетащите панель навигации к любому краю экрана"
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', 'dock:nav');
+                onStartDockDrag?.();
+              }}
+              onDragEnd={() => onEndDockDrag?.()}
+              className="cursor-grab active:cursor-grabbing text-[#71717A] hover:text-[#84CC16] p-1"
+            >
+              <GripHorizontal className="h-4 w-4" />
+            </div>
+          )}
           <nav aria-label="Основная навигация" className="flex items-center gap-1.5 flex-wrap">
             {orderedNavItems.map((item) => {
               const Icon = item.icon;
@@ -190,8 +200,10 @@ export function NavRail({
                 <button
                   key={item.id}
                   type="button"
-                  draggable
-                  onDragStart={() => setDragTabId(item.id)}
+                  draggable={enableDragLayout}
+                  onDragStart={() => {
+                    if (enableDragLayout) setDragTabId(item.id);
+                  }}
                   onDragOver={(e) => {
                     if (dragTabId && dragTabId !== item.id) e.preventDefault();
                   }}
@@ -241,18 +253,20 @@ export function NavRail({
   return (
     <aside className="w-[76px] md:w-[92px] shrink-0 bg-[#18181B] border-x border-[#2E2E34] flex flex-col items-center justify-between py-2 px-1.5 md:px-2 select-none">
       <div className="w-full flex flex-col items-center gap-1.5">
-        <div
-          draggable
-          title="Перетащите панель навигации к любому краю экрана"
-          onDragStart={(e) => {
-            e.dataTransfer.setData('text/plain', 'dock:nav');
-            onStartDockDrag?.();
-          }}
-          onDragEnd={() => onEndDockDrag?.()}
-          className="w-full flex items-center justify-center py-0.5 cursor-grab active:cursor-grabbing text-[#52525B] hover:text-[#84CC16]"
-        >
-          <GripHorizontal className="h-3.5 w-3.5" />
-        </div>
+        {enableDragLayout && (
+          <div
+            draggable
+            title="Перетащите панель навигации к любому краю экрана"
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', 'dock:nav');
+              onStartDockDrag?.();
+            }}
+            onDragEnd={() => onEndDockDrag?.()}
+            className="w-full flex items-center justify-center py-0.5 cursor-grab active:cursor-grabbing text-[#52525B] hover:text-[#84CC16]"
+          >
+            <GripHorizontal className="h-3.5 w-3.5" />
+          </div>
+        )}
         <nav aria-label="Основная навигация" className="w-full flex flex-col gap-2">
         {orderedNavItems.map((item) => {
           const Icon = item.icon;
@@ -263,8 +277,10 @@ export function NavRail({
             <button
               key={item.id}
               type="button"
-              draggable
-              onDragStart={() => setDragTabId(item.id)}
+              draggable={enableDragLayout}
+              onDragStart={() => {
+                if (enableDragLayout) setDragTabId(item.id);
+              }}
               onDragOver={(e) => {
                 if (dragTabId && dragTabId !== item.id) e.preventDefault();
               }}

@@ -17,7 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import type { ListenTogetherMode } from '../../hooks/useAudioPlayer';
-import { getAppConfig, saveAppConfig, type SideDock } from '../../lib/appConfig';
+import {
+  DEFAULT_APP_CONFIG,
+  DEFAULT_MUSIC_RIGHT_ORDER,
+  getAppConfig,
+  saveAppConfig,
+  type SideDock,
+} from '../../lib/appConfig';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { friendsService } from '../../services/friendsService';
 import { musicService, trackToPlayerTrack } from '../../services/musicService';
@@ -107,6 +113,12 @@ export function MusicView({
   const [musicRightOrder, setMusicRightOrder] = useState<string[]>(
     () => getAppConfig().musicRightOrder,
   );
+  const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
+    () => getAppConfig().enableDragLayout,
+  );
+  const [enableResizeLayout, setEnableResizeLayout] = useState<boolean>(
+    () => getAppConfig().enableResizeLayout,
+  );
   const [draggingMusicSidebar, setDraggingMusicSidebar] = useState(false);
   const [draggedRightCard, setDraggedRightCard] = useState<string | null>(null);
   const [downloadDir, setDownloadDir] = useState<string>(
@@ -120,11 +132,23 @@ export function MusicView({
       setMusicLibraryWidth(cfg.musicLibraryWidth);
       setMusicSidebarDock(cfg.musicSidebarDock);
       setMusicRightOrder(cfg.musicRightOrder);
+      setEnableDragLayout(cfg.enableDragLayout);
+      setEnableResizeLayout(cfg.enableResizeLayout);
       setDownloadDir(cfg.musicDownloadDir);
     };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
+
+  const effectiveMusicDock = enableDragLayout
+    ? musicSidebarDock
+    : DEFAULT_APP_CONFIG.musicSidebarDock;
+  const effectiveMusicWidth = enableResizeLayout
+    ? musicLibraryWidth
+    : DEFAULT_APP_CONFIG.musicLibraryWidth;
+  const effectiveRightOrder = enableDragLayout
+    ? musicRightOrder
+    : [...DEFAULT_MUSIC_RIGHT_ORDER];
 
   const handleStartResizeLibrary = (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -451,37 +475,41 @@ export function MusicView({
   return (
     <div
       className={`relative h-full w-full flex bg-[#141417] text-[#F4F4F5] overflow-hidden ${
-        musicSidebarDock === 'right' ? 'flex-row-reverse' : 'flex-row'
+        effectiveMusicDock === 'right' ? 'flex-row-reverse' : 'flex-row'
       }`}
     >
       {/* Left Library Column */}
       <aside
-        style={{ width: `${musicLibraryWidth}px` }}
+        style={{ width: `${effectiveMusicWidth}px` }}
         className={`relative shrink-0 bg-[#18181B] flex flex-col min-w-[260px] max-w-[620px] ${
-          musicSidebarDock === 'right' ? 'border-l border-[#2E2E34]' : 'border-r border-[#2E2E34]'
+          effectiveMusicDock === 'right' ? 'border-l border-[#2E2E34]' : 'border-r border-[#2E2E34]'
         }`}
       >
-        <div
-          draggable
-          title="Перетащите панель библиотеки влево или вправо"
-          onDragStart={(e) => {
-            e.dataTransfer.setData('text/plain', 'dock:music-sidebar');
-            requestAnimationFrame(() => setDraggingMusicSidebar(true));
-          }}
-          onDragEnd={() => setDraggingMusicSidebar(false)}
-          className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
-        >
-          ⋮⋮ БИБЛИОТЕКА
-        </div>
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title="Потяните для изменения ширины окна музыки"
-          onMouseDown={handleStartResizeLibrary}
-          className={`absolute top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60 ${
-            musicSidebarDock === 'right' ? 'left-0' : 'right-0'
-          }`}
-        />
+        {enableDragLayout && (
+          <div
+            draggable
+            title="Перетащите панель библиотеки влево или вправо"
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', 'dock:music-sidebar');
+              requestAnimationFrame(() => setDraggingMusicSidebar(true));
+            }}
+            onDragEnd={() => setDraggingMusicSidebar(false)}
+            className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
+          >
+            ⋮⋮ БИБЛИОТЕКА
+          </div>
+        )}
+        {enableResizeLayout && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            title="Потяните для изменения ширины окна музыки"
+            onMouseDown={handleStartResizeLibrary}
+            className={`absolute top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60 ${
+              effectiveMusicDock === 'right' ? 'left-0' : 'right-0'
+            }`}
+          />
+        )}
         <div className="p-4 border-b border-[#2E2E34] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-mono text-xs font-semibold tracking-wide text-[#F4F4F5]">
@@ -1010,7 +1038,7 @@ export function MusicView({
           </div>
         )}
 
-        {draggingMusicSidebar && (
+        {draggingMusicSidebar && enableDragLayout && (
           <div className="pointer-events-none absolute inset-0 z-50 flex justify-between bg-black/30 p-3 font-mono text-xs font-bold">
             {(['left', 'right'] as const).map((side) => (
               <div
@@ -1031,18 +1059,22 @@ export function MusicView({
         )}
         {/* Listen Together Panel */}
         <section
-          draggable
-          onDragStart={() => setDraggedRightCard('listen_together')}
+          draggable={enableDragLayout}
+          onDragStart={() => {
+            if (enableDragLayout) setDraggedRightCard('listen_together');
+          }}
           onDragOver={(e) => {
-            if (draggedRightCard && draggedRightCard !== 'listen_together') e.preventDefault();
+            if (enableDragLayout && draggedRightCard && draggedRightCard !== 'listen_together') e.preventDefault();
           }}
           onDrop={(e) => {
             e.preventDefault();
-            reorderRightCard('listen_together');
+            if (enableDragLayout) reorderRightCard('listen_together');
           }}
           onDragEnd={() => setDraggedRightCard(null)}
-          style={{ order: musicRightOrder.indexOf('listen_together') }}
-          className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 cursor-grab active:cursor-grabbing"
+          style={{ order: effectiveRightOrder.indexOf('listen_together') }}
+          className={`rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 ${
+            enableDragLayout ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1128,18 +1160,22 @@ export function MusicView({
 
         {/* Add Track By Link */}
         <section
-          draggable
-          onDragStart={() => setDraggedRightCard('add_link')}
+          draggable={enableDragLayout}
+          onDragStart={() => {
+            if (enableDragLayout) setDraggedRightCard('add_link');
+          }}
           onDragOver={(e) => {
-            if (draggedRightCard && draggedRightCard !== 'add_link') e.preventDefault();
+            if (enableDragLayout && draggedRightCard && draggedRightCard !== 'add_link') e.preventDefault();
           }}
           onDrop={(e) => {
             e.preventDefault();
-            reorderRightCard('add_link');
+            if (enableDragLayout) reorderRightCard('add_link');
           }}
           onDragEnd={() => setDraggedRightCard(null)}
-          style={{ order: musicRightOrder.indexOf('add_link') }}
-          className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 cursor-grab active:cursor-grabbing"
+          style={{ order: effectiveRightOrder.indexOf('add_link') }}
+          className={`rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 ${
+            enableDragLayout ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
         >
           <div className="flex items-center gap-2">
             <Link2 className="w-4 h-4 text-[#84CC16]" />
@@ -1190,18 +1226,22 @@ export function MusicView({
 
         {/* Remote Search */}
         <section
-          draggable
-          onDragStart={() => setDraggedRightCard('search')}
+          draggable={enableDragLayout}
+          onDragStart={() => {
+            if (enableDragLayout) setDraggedRightCard('search');
+          }}
           onDragOver={(e) => {
-            if (draggedRightCard && draggedRightCard !== 'search') e.preventDefault();
+            if (enableDragLayout && draggedRightCard && draggedRightCard !== 'search') e.preventDefault();
           }}
           onDrop={(e) => {
             e.preventDefault();
-            reorderRightCard('search');
+            if (enableDragLayout) reorderRightCard('search');
           }}
           onDragEnd={() => setDraggedRightCard(null)}
-          style={{ order: musicRightOrder.indexOf('search') }}
-          className="rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 flex-1 min-h-[240px] cursor-grab active:cursor-grabbing"
+          style={{ order: effectiveRightOrder.indexOf('search') }}
+          className={`rounded-lg border border-[#2E2E34] bg-[#18181B] p-4 flex flex-col gap-3 flex-1 min-h-[240px] ${
+            enableDragLayout ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
         >
           <div className="flex items-center gap-2">
             <Disc3 className="w-4 h-4 text-[#84CC16]" />

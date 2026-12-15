@@ -40,7 +40,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getAppConfig, saveAppConfig, type SideDock } from '../../lib/appConfig';
+import { DEFAULT_APP_CONFIG, getAppConfig, saveAppConfig, type SideDock } from '../../lib/appConfig';
 import { getEffectiveProfileStatus } from '../../lib/presence';
 import {
   canTriggerGaussAuto,
@@ -193,6 +193,12 @@ export function ChatsView({
   const [chatSidebarDock, setChatSidebarDock] = useState<SideDock>(
     () => getAppConfig().chatSidebarDock,
   );
+  const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
+    () => getAppConfig().enableDragLayout,
+  );
+  const [enableResizeLayout, setEnableResizeLayout] = useState<boolean>(
+    () => getAppConfig().enableResizeLayout,
+  );
   const [draggingChatSidebar, setDraggingChatSidebar] = useState(false);
   const membersPopoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -201,10 +207,19 @@ export function ChatsView({
       const cfg = getAppConfig();
       setChatSidebarWidth(cfg.chatSidebarWidth);
       setChatSidebarDock(cfg.chatSidebarDock);
+      setEnableDragLayout(cfg.enableDragLayout);
+      setEnableResizeLayout(cfg.enableResizeLayout);
     };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
+
+  const effectiveSidebarDock = enableDragLayout
+    ? chatSidebarDock
+    : DEFAULT_APP_CONFIG.chatSidebarDock;
+  const effectiveSidebarWidth = enableResizeLayout
+    ? chatSidebarWidth
+    : DEFAULT_APP_CONFIG.chatSidebarWidth;
 
   const handleStartResizeSidebar = (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -1960,36 +1975,40 @@ export function ChatsView({
   return (
     <div
       className={`relative flex h-full w-full overflow-hidden bg-[#141417] ${
-        chatSidebarDock === 'right' ? 'flex-row-reverse' : 'flex-row'
+        effectiveSidebarDock === 'right' ? 'flex-row-reverse' : 'flex-row'
       }`}
     >
       <div
-        style={{ width: `${chatSidebarWidth}px` }}
+        style={{ width: `${effectiveSidebarWidth}px` }}
         className={`relative flex h-full shrink-0 flex-col bg-[#18181B] min-w-[220px] max-w-[460px] ${
-          chatSidebarDock === 'right' ? 'border-l border-[#2E2E34]' : 'border-r border-[#2E2E34]'
+          effectiveSidebarDock === 'right' ? 'border-l border-[#2E2E34]' : 'border-r border-[#2E2E34]'
         }`}
       >
-        <div
-          draggable
-          title="Перетащите панель чатов влево или вправо"
-          onDragStart={(e) => {
-            e.dataTransfer.setData('text/plain', 'dock:chat-sidebar');
-            requestAnimationFrame(() => setDraggingChatSidebar(true));
-          }}
-          onDragEnd={() => setDraggingChatSidebar(false)}
-          className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
-        >
-          ⋮⋮ ЧАТЫ И ДРУЗЬЯ
-        </div>
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title="Потяните для изменения ширины списка чатов"
-          onMouseDown={handleStartResizeSidebar}
-          className={`absolute top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60 ${
-            chatSidebarDock === 'right' ? 'left-0' : 'right-0'
-          }`}
-        />
+        {enableDragLayout && (
+          <div
+            draggable
+            title="Перетащите панель чатов влево или вправо"
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', 'dock:chat-sidebar');
+              requestAnimationFrame(() => setDraggingChatSidebar(true));
+            }}
+            onDragEnd={() => setDraggingChatSidebar(false)}
+            className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
+          >
+            ⋮⋮ ЧАТЫ И ДРУЗЬЯ
+          </div>
+        )}
+        {enableResizeLayout && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            title="Потяните для изменения ширины списка чатов"
+            onMouseDown={handleStartResizeSidebar}
+            className={`absolute top-0 bottom-0 z-10 w-1 cursor-col-resize hover:bg-[#84CC16]/60 ${
+              effectiveSidebarDock === 'right' ? 'left-0' : 'right-0'
+            }`}
+          />
+        )}
         <RoomList
           currentUserId={currentUser.id}
           friends={friends}
@@ -2103,7 +2122,7 @@ export function ChatsView({
         onPaste={handleComposerPaste}
         className="relative flex min-w-0 flex-1 flex-col"
       >
-        {draggingChatSidebar && (
+        {draggingChatSidebar && enableDragLayout && (
           <div className="pointer-events-none absolute inset-0 z-50 flex justify-between bg-black/30 p-3 font-mono text-xs font-bold">
             {(['left', 'right'] as const).map((side) => (
               <div

@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getAppConfig, saveAppConfig } from '../../lib/appConfig';
+import { DEFAULT_GAMES_COL_ORDER, getAppConfig, saveAppConfig } from '../../lib/appConfig';
 import { computeSharedGames } from '../../lib/sharedGames';
 import { renderAiRichText } from '../../lib/aiMarkup';
 import { supabase } from '../../lib/supabase';
@@ -127,13 +127,24 @@ export function GamesAiView({
   const [gamesColOrder, setGamesColOrder] = useState<string[]>(
     () => getAppConfig().gamesColOrder,
   );
+  const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
+    () => getAppConfig().enableDragLayout,
+  );
   const [draggedGamesCol, setDraggedGamesCol] = useState<string | null>(null);
 
   useEffect(() => {
-    const sync = () => setGamesColOrder(getAppConfig().gamesColOrder);
+    const sync = () => {
+      const cfg = getAppConfig();
+      setGamesColOrder(cfg.gamesColOrder);
+      setEnableDragLayout(cfg.enableDragLayout);
+    };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
+
+  const effectiveGamesOrder = enableDragLayout
+    ? gamesColOrder
+    : [...DEFAULT_GAMES_COL_ORDER];
 
   const reorderGamesCol = (targetId: string) => {
     if (!draggedGamesCol || draggedGamesCol === targetId) return;
@@ -621,17 +632,19 @@ export function GamesAiView({
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto lg:overflow-hidden p-3 lg:p-4 lg:grid-cols-3">
         {/* COLUMN: SHARED GAMES */}
         <section
-          draggable
-          onDragStart={() => setDraggedGamesCol('shared')}
+          draggable={enableDragLayout}
+          onDragStart={() => {
+            if (enableDragLayout) setDraggedGamesCol('shared');
+          }}
           onDragOver={(e) => {
-            if (draggedGamesCol && draggedGamesCol !== 'shared') e.preventDefault();
+            if (enableDragLayout && draggedGamesCol && draggedGamesCol !== 'shared') e.preventDefault();
           }}
           onDrop={(e) => {
             e.preventDefault();
-            reorderGamesCol('shared');
+            if (enableDragLayout) reorderGamesCol('shared');
           }}
           onDragEnd={() => setDraggedGamesCol(null)}
-          style={{ order: gamesColOrder.indexOf('shared') }}
+          style={{ order: effectiveGamesOrder.indexOf('shared') }}
           className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto border border-[#2E2E34] bg-[#18181B]"
         >
           <div className="flex items-center justify-between border-b border-[#2E2E34] bg-[#1E1E22] px-4 py-3">
@@ -799,17 +812,19 @@ export function GamesAiView({
 
         {/* CENTER COLUMN: DAILY CO-OP + AI ADVISOR */}
         <div
-          draggable
-          onDragStart={() => setDraggedGamesCol('coop_ai')}
+          draggable={enableDragLayout}
+          onDragStart={() => {
+            if (enableDragLayout) setDraggedGamesCol('coop_ai');
+          }}
           onDragOver={(e) => {
-            if (draggedGamesCol && draggedGamesCol !== 'coop_ai') e.preventDefault();
+            if (enableDragLayout && draggedGamesCol && draggedGamesCol !== 'coop_ai') e.preventDefault();
           }}
           onDrop={(e) => {
             e.preventDefault();
-            reorderGamesCol('coop_ai');
+            if (enableDragLayout) reorderGamesCol('coop_ai');
           }}
           onDragEnd={() => setDraggedGamesCol(null)}
-          style={{ order: gamesColOrder.indexOf('coop_ai') }}
+          style={{ order: effectiveGamesOrder.indexOf('coop_ai') }}
           className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto"
         >
           {/* AI CO-OP GAME OF THE DAY */}
@@ -947,17 +962,19 @@ export function GamesAiView({
 
           {/* RIGHT COLUMN: CHALLENGE GENERATOR + SECRET MISSIONS & MINI-BETS */}
           <div
-            draggable
-            onDragStart={() => setDraggedGamesCol('challenges_bets')}
+            draggable={enableDragLayout}
+            onDragStart={() => {
+              if (enableDragLayout) setDraggedGamesCol('challenges_bets');
+            }}
             onDragOver={(e) => {
-              if (draggedGamesCol && draggedGamesCol !== 'challenges_bets') e.preventDefault();
+              if (enableDragLayout && draggedGamesCol && draggedGamesCol !== 'challenges_bets') e.preventDefault();
             }}
             onDrop={(e) => {
               e.preventDefault();
-              reorderGamesCol('challenges_bets');
+              if (enableDragLayout) reorderGamesCol('challenges_bets');
             }}
             onDragEnd={() => setDraggedGamesCol(null)}
-            style={{ order: gamesColOrder.indexOf('challenges_bets') }}
+            style={{ order: effectiveGamesOrder.indexOf('challenges_bets') }}
             className="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto"
           >
           {/* AI CHALLENGE GENERATOR */}

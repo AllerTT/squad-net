@@ -160,6 +160,8 @@ export interface AppUserConfig {
   settingsSidebarDock: SideDock;
   gamesColOrder: string[];
   musicRightOrder: string[];
+  enableDragLayout: boolean;
+  enableResizeLayout: boolean;
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -211,6 +213,8 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   settingsSidebarDock: 'left',
   gamesColOrder: [...DEFAULT_GAMES_COL_ORDER],
   musicRightOrder: [...DEFAULT_MUSIC_RIGHT_ORDER],
+  enableDragLayout: true,
+  enableResizeLayout: true,
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -448,6 +452,14 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       for (const k of def) if (!unique.includes(k)) unique.push(k);
       return unique;
     })(),
+    enableDragLayout:
+      typeof input.enableDragLayout === 'boolean'
+        ? input.enableDragLayout
+        : DEFAULT_APP_CONFIG.enableDragLayout,
+    enableResizeLayout:
+      typeof input.enableResizeLayout === 'boolean'
+        ? input.enableResizeLayout
+        : DEFAULT_APP_CONFIG.enableResizeLayout,
   };
 }
 

@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import { getAppConfig, saveAppConfig, type DockEdge } from '../../lib/appConfig';
+import {
+  DEFAULT_APP_CONFIG,
+  getAppConfig,
+  saveAppConfig,
+  type DockEdge,
+} from '../../lib/appConfig';
 import type { AppShellProps } from '../../types/navigation';
 import { Titlebar } from './Titlebar';
 import { NavRail } from './NavRail';
@@ -35,6 +40,9 @@ export function AppShell({
 }: AppShellProps) {
   const [navDock, setNavDock] = useState<DockEdge>(() => getAppConfig().navDock);
   const [playerDock, setPlayerDock] = useState<DockEdge>(() => getAppConfig().playerDock);
+  const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
+    () => getAppConfig().enableDragLayout,
+  );
   const [draggingDock, setDraggingDock] = useState<'nav' | 'player' | null>(null);
 
   useEffect(() => {
@@ -42,10 +50,14 @@ export function AppShell({
       const cfg = getAppConfig();
       setNavDock(cfg.navDock);
       setPlayerDock(cfg.playerDock);
+      setEnableDragLayout(cfg.enableDragLayout);
     };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
+
+  const effectiveNavDock = enableDragLayout ? navDock : DEFAULT_APP_CONFIG.navDock;
+  const effectivePlayerDock = enableDragLayout ? playerDock : DEFAULT_APP_CONFIG.playerDock;
 
   const handleDropToEdge = (edge: DockEdge) => {
     if (draggingDock === 'nav') {
@@ -106,21 +118,21 @@ export function AppShell({
         onUpdaterClick={onUpdaterClick}
       />
 
-      {navDock === 'top' && renderNav('horizontal')}
-      {playerDock === 'top' && renderPlayer('horizontal')}
+      {effectiveNavDock === 'top' && renderNav('horizontal')}
+      {effectivePlayerDock === 'top' && renderPlayer('horizontal')}
 
       <div className="relative flex-1 flex min-w-0 min-h-0 overflow-hidden">
-        {navDock === 'left' && renderNav('vertical')}
-        {playerDock === 'left' && renderPlayer('vertical')}
+        {effectiveNavDock === 'left' && renderNav('vertical')}
+        {effectivePlayerDock === 'left' && renderPlayer('vertical')}
 
         <main className="flex-1 min-w-0 min-h-0 overflow-hidden bg-[#141417]">
           {children}
         </main>
 
-        {playerDock === 'right' && renderPlayer('vertical')}
-        {navDock === 'right' && renderNav('vertical')}
+        {effectivePlayerDock === 'right' && renderPlayer('vertical')}
+        {effectiveNavDock === 'right' && renderNav('vertical')}
 
-        {draggingDock && (
+        {draggingDock && enableDragLayout && (
           <div className="pointer-events-none absolute inset-0 z-50 bg-black/35 font-mono text-xs font-bold">
             {(
               [
@@ -146,8 +158,8 @@ export function AppShell({
         )}
       </div>
 
-      {playerDock === 'bottom' && renderPlayer('horizontal')}
-      {navDock === 'bottom' && renderNav('horizontal')}
+      {effectivePlayerDock === 'bottom' && renderPlayer('horizontal')}
+      {effectiveNavDock === 'bottom' && renderNav('horizontal')}
     </div>
   );
 }

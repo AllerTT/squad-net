@@ -326,22 +326,29 @@ export function SettingsView({
     <div className="h-full w-full overflow-y-auto bg-[#141417] p-4 lg:p-6">
       <div
         className={`mx-auto grid max-w-6xl grid-cols-1 gap-4 ${
-          soundConfig.settingsSidebarDock === 'right'
+          soundConfig.enableDragLayout && soundConfig.settingsSidebarDock === 'right'
             ? 'md:grid-cols-[1fr_220px] lg:grid-cols-[1fr_260px]'
             : 'md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr]'
         }`}
       >
         {/* Left/Right category sidebar */}
         <aside
-          draggable
-          title="Перетащите или кликните по краю для переноса меню настроек влево/вправо"
+          draggable={soundConfig.enableDragLayout}
+          title={
+            soundConfig.enableDragLayout
+              ? 'Перетащите меню настроек влево/вправо'
+              : undefined
+          }
           onDragEnd={(e) => {
+            if (!soundConfig.enableDragLayout) return;
             const mid = window.innerWidth / 2;
             const nextDock = e.clientX > mid ? 'right' : 'left';
             updateAppCfg({ settingsSidebarDock: nextDock });
           }}
           className={`flex min-w-0 flex-col self-start border border-[#2E2E34] bg-[#18181B] p-3 ${
-            soundConfig.settingsSidebarDock === 'right' ? 'md:order-2' : 'md:order-1'
+            soundConfig.enableDragLayout && soundConfig.settingsSidebarDock === 'right'
+              ? 'md:order-2'
+              : 'md:order-1'
           }`}
         >
           <div>
@@ -423,7 +430,9 @@ export function SettingsView({
         {/* Right settings grid */}
         <section
           className={`flex flex-col gap-4 ${
-            soundConfig.settingsSidebarDock === 'right' ? 'md:order-1' : 'md:order-2'
+            soundConfig.enableDragLayout && soundConfig.settingsSidebarDock === 'right'
+              ? 'md:order-1'
+              : 'md:order-2'
           }`}
         >
           {statusMessage && (
@@ -820,6 +829,72 @@ export function SettingsView({
                     <span
                       className={`block h-4 w-4 transition-transform ${
                         soundConfig.titlebarGradient
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Перетаскивание блоков и кнопок
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Если выключено — все панели и кнопки возвращаются на стандартные места
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Перетаскивание блоков и кнопок"
+                    aria-checked={soundConfig.enableDragLayout}
+                    onClick={() =>
+                      updateAppCfg({ enableDragLayout: !soundConfig.enableDragLayout })
+                    }
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      soundConfig.enableDragLayout
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        soundConfig.enableDragLayout
+                          ? 'translate-x-5 bg-[#84CC16]'
+                          : 'translate-x-1 bg-[#71717A]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border border-[#2E2E34] bg-[#242429] px-3 py-2.5">
+                  <div>
+                    <div className="font-mono text-xs text-[#F4F4F5]">
+                      Изменение размеров панелей
+                    </div>
+                    <div className="text-[11px] text-[#71717A]">
+                      Если выключено — применяются стандартные размеры всех окон и панелей
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Изменение размеров панелей"
+                    aria-checked={soundConfig.enableResizeLayout}
+                    onClick={() =>
+                      updateAppCfg({ enableResizeLayout: !soundConfig.enableResizeLayout })
+                    }
+                    className={`relative h-6 w-11 shrink-0 border transition-colors ${
+                      soundConfig.enableResizeLayout
+                        ? 'border-[#84CC16] bg-[#84CC16]/30'
+                        : 'border-[#3F3F46] bg-[#18181B]'
+                    }`}
+                  >
+                    <span
+                      className={`block h-4 w-4 transition-transform ${
+                        soundConfig.enableResizeLayout
                           ? 'translate-x-5 bg-[#84CC16]'
                           : 'translate-x-1 bg-[#71717A]'
                       }`}
