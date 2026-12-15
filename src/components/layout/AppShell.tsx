@@ -76,7 +76,7 @@ export function AppShell({
       onToggleVoiceDeafen={onToggleVoiceDeafen}
       userAvatarUrl={userAvatarUrl}
       orientation={orientation}
-      onStartDockDrag={() => setDraggingDock('nav')}
+      onStartDockDrag={() => requestAnimationFrame(() => setDraggingDock('nav'))}
       onEndDockDrag={() => setDraggingDock(null)}
     />
   );
@@ -86,7 +86,7 @@ export function AppShell({
       <PlayerBar
         {...player}
         orientation={orientation}
-        onStartDockDrag={() => setDraggingDock('player')}
+        onStartDockDrag={() => requestAnimationFrame(() => setDraggingDock('player'))}
         onEndDockDrag={() => setDraggingDock(null)}
       />
     ) : null;
@@ -121,7 +121,7 @@ export function AppShell({
         {navDock === 'right' && renderNav('vertical')}
 
         {draggingDock && (
-          <div className="pointer-events-auto absolute inset-0 z-50 bg-black/35 font-mono text-xs font-bold">
+          <div className="pointer-events-none absolute inset-0 z-50 bg-black/35 font-mono text-xs font-bold">
             {(
               [
                 { edge: 'top', label: '▲ ПЕРЕМЕСТИТЬ ВВЕРХ', cls: 'top-2 left-16 right-16 h-12' },
@@ -137,7 +137,7 @@ export function AppShell({
                   e.preventDefault();
                   handleDropToEdge(zone.edge);
                 }}
-                className={`absolute ${zone.cls} flex items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/85 text-[#84CC16] transition-colors hover:bg-[#84CC16]/20`}
+                className={`pointer-events-auto absolute ${zone.cls} flex items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/85 text-[#84CC16] transition-colors hover:bg-[#84CC16]/20`}
               >
                 {zone.label}
               </div>

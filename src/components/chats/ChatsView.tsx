@@ -1974,7 +1974,7 @@ export function ChatsView({
           title="Перетащите панель чатов влево или вправо"
           onDragStart={(e) => {
             e.dataTransfer.setData('text/plain', 'dock:chat-sidebar');
-            setDraggingChatSidebar(true);
+            requestAnimationFrame(() => setDraggingChatSidebar(true));
           }}
           onDragEnd={() => setDraggingChatSidebar(false)}
           className="flex items-center justify-center border-b border-[#2E2E34] bg-[#141417] py-0.5 font-mono text-[9px] text-[#52525B] cursor-grab active:cursor-grabbing hover:text-[#84CC16]"
@@ -2104,7 +2104,7 @@ export function ChatsView({
         className="relative flex min-w-0 flex-1 flex-col"
       >
         {draggingChatSidebar && (
-          <div className="pointer-events-auto absolute inset-0 z-50 flex justify-between bg-black/30 p-3 font-mono text-xs font-bold">
+          <div className="pointer-events-none absolute inset-0 z-50 flex justify-between bg-black/30 p-3 font-mono text-xs font-bold">
             {(['left', 'right'] as const).map((side) => (
               <div
                 key={side}
@@ -2115,7 +2115,7 @@ export function ChatsView({
                   setDraggingChatSidebar(false);
                   void saveAppConfig({ chatSidebarDock: side });
                 }}
-                className="flex w-28 items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/85 text-[#84CC16] hover:bg-[#84CC16]/20"
+                className="pointer-events-auto flex w-28 items-center justify-center border-2 border-dashed border-[#84CC16] bg-[#141417]/85 text-[#84CC16] hover:bg-[#84CC16]/20"
               >
                 {side === 'left' ? '◀ ВЛЕВО' : 'ВПРАВО ▶'}
               </div>
