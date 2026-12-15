@@ -1,6 +1,6 @@
 import { clearAuthSession } from '../lib/appConfig';
 import { handleToSyntheticEmail, validateHandle } from '../lib/handles';
-import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
+import { getSessionUserFast, isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
 import { mapSupabaseErrorToRussian } from '../lib/supabaseErrors';
 import type { Profile, UserStatus } from '../types/domain';
 
@@ -231,12 +231,9 @@ export const authService = {
       return null;
     }
 
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
+    const user = await getSessionUserFast(supabase);
 
-    if (userError || !user) {
+    if (!user) {
       return null;
     }
 

@@ -1,5 +1,5 @@
 import { getAttackById, type ChatAttackDef, type ChatAttackId } from '../lib/chatAttacks';
-import { requireSupabase } from '../lib/supabase';
+import { getSessionUserFast, requireSupabase } from '../lib/supabase';
 import { mapSupabaseErrorToRussian } from '../lib/supabaseErrors';
 import type {
   GameInviteChoice,
@@ -268,9 +268,7 @@ export const chatService = {
     const room = roomData as Room;
     let uid = userId;
     if (!uid) {
-      const {
-        data: { user },
-      } = await client.auth.getUser();
+      const user = await getSessionUserFast(client);
       uid = user?.id;
     }
 
