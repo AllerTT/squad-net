@@ -51,6 +51,9 @@ export interface UseVoiceChannelParams {
 
 export interface UseVoiceChannelResult {
   participants: VoiceParticipant[];
+  previewParticipants: VoiceParticipant[];
+  watchedRoomId: string | null;
+  setWatchedRoomId: (roomId: string | null) => void;
   remoteAudioStreams: Record<string, MediaStream>;
   remoteScreenStreams: Record<string, MediaStream>;
   localScreenStream: MediaStream | null;
@@ -122,6 +125,8 @@ export function useVoiceChannel({
   avatarUrl = null,
 }: UseVoiceChannelParams): UseVoiceChannelResult {
   const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
+  const [previewParticipants, setPreviewParticipants] = useState<VoiceParticipant[]>([]);
+  const [watchedRoomId, setWatchedRoomId] = useState<string | null>(null);
   const [remoteAudioStreams, setRemoteAudioStreams] = useState<Record<string, MediaStream>>({});
   const [remoteScreenStreams, setRemoteScreenStreams] = useState<Record<string, MediaStream>>({});
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
@@ -138,6 +143,7 @@ export function useVoiceChannel({
   const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
 
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const previewChannelRef = useRef<RealtimeChannel | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   const isConnectedRef = useRef(false);
   const iceServersRef = useRef<RTCIceServer[]>(ICE_SERVERS);
@@ -165,19 +171,21 @@ export function useVoiceChannel({
       if (!supabase || !targetUserId) return;
       const tempCh = supabase.channel(`user-calls:${targetUserId}`);
       try {
-        await new Promise<void>((resolve) => {
-          const timeout = setTimeout(() => resolve(), 2500);
+        const subscribed = await new Promise<boolean>((resolve) => {
+          const timeout = setTimeout(() => resolve(false), 5000);
           tempCh.subscribe((status) => {
             if (status === 'SUBSCRIBED') {
               clearTimeout(timeout);
-              resolve();
+              resolve(true);
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
               clearTimeout(timeout);
-              resolve();
+              resolve(false);
             }
           });
         });
-        await tempCh.send({ type: 'broadcast', event, payload });
+        if (subscribed) {
+          await tempCh.send({ type: 'broadcast', event, payload });
+        }
       } finally {
         void supabase.removeChannel(tempCh);
       }
@@ -348,6 +356,9 @@ export function useVoiceChannel({
             } catch {
               // Fall through
             }
+          }
+          if (pc.connectionState === 'failed') {
+            setVoiceError('WebRTC-соединение не установлено (проверьте сеть/NAT)');
           }
           closePeer(peerId);
         }
@@ -558,6 +569,11 @@ export function useVoiceChannel({
       }
 
       const mySessionId = ++joinSessionRef.current;
+      if (previewChannelRef.current) {
+        const prevCh = previewChannelRef.current;
+        previewChannelRef.current = null;
+        await supabase.removeChannel(prevCh);
+      }
       await cleanupVoice();
       if (joinSessionRef.current !== mySessionId) return;
       setVoiceError(null);
@@ -718,7 +734,7 @@ export function useVoiceChannel({
         }
       });
 
-      channel.subscribe((status) => {
+      channel.subscribe((status, err) => {
         if (channelRef.current !== channel) return;
         if (status === 'SUBSCRIBED') {
           isConnectedRef.current = true;
@@ -729,7 +745,11 @@ export function useVoiceChannel({
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           isConnectedRef.current = false;
           setIsConnected(false);
-          setVoiceError('Ошибка подключения к голосовому каналу');
+          setVoiceError(
+            err?.message
+              ? `Ошибка голосового канала: ${err.message}`
+              : `Ошибка подключения к голосовому каналу (${status})`,
+          );
         } else if (status === 'CLOSED') {
           isConnectedRef.current = false;
           setIsConnected(false);
@@ -1037,6 +1057,44 @@ export function useVoiceChannel({
     setCallStatusNotice(null);
   }, []);
 
+  // Watch active room's voice channel presence when not connected to it
+  useEffect(() => {
+    if (!supabase || !userId || !watchedRoomId || (isConnected && activeVoiceRoomId === watchedRoomId)) {
+      setPreviewParticipants([]);
+      return;
+    }
+    if (channelRef.current || activeRoomIdRef.current === watchedRoomId) {
+      return;
+    }
+    const client = supabase;
+    const ch = client.channel(`voice-room:${watchedRoomId}`, {
+      config: { presence: { key: `room-bar-${userId}` } },
+    });
+    previewChannelRef.current = ch;
+
+    ch.on('presence', { event: 'sync' }, () => {
+      if (previewChannelRef.current !== ch) return;
+      const state = ch.presenceState<VoiceParticipant>();
+      const byUser = new Map<string, VoiceParticipant>();
+      for (const entries of Object.values(state)) {
+        for (const entry of entries) {
+          if (entry && entry.userId) {
+            byUser.set(entry.userId, entry);
+          }
+        }
+      }
+      setPreviewParticipants(Array.from(byUser.values()));
+    });
+
+    ch.subscribe();
+    return () => {
+      if (previewChannelRef.current === ch) {
+        previewChannelRef.current = null;
+        void client.removeChannel(ch);
+      }
+    };
+  }, [activeVoiceRoomId, isConnected, userId, watchedRoomId]);
+
   useEffect(() => {
     return () => {
       void leaveVoiceRef.current();
@@ -1045,6 +1103,9 @@ export function useVoiceChannel({
 
   return {
     participants,
+    previewParticipants,
+    watchedRoomId,
+    setWatchedRoomId,
     remoteAudioStreams,
     remoteScreenStreams,
     localScreenStream,

@@ -70,7 +70,6 @@ import {
   useVoiceChannel,
   type UseVoiceChannelResult,
   type VoiceInvitePayload,
-  type VoiceParticipant,
 } from '../../hooks/useVoiceChannel';
 import { chatService } from '../../services/chatService';
 import { economyService } from '../../services/economyService';
@@ -168,7 +167,6 @@ export function ChatsView({
   const [verifyingMissionId, setVerifyingMissionId] = useState<string | null>(null);
   const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
   const [showAddMemberList, setShowAddMemberList] = useState(false);
-  const [activeRoomVoiceParticipants, setActiveRoomVoiceParticipants] = useState<VoiceParticipant[]>([]);
   const gaussNextIntervalRef = useRef<number>(pickRandomGaussIntervalMs());
 
   const [draft, setDraft] = useState('');
@@ -194,6 +192,12 @@ export function ChatsView({
     avatarUrl: currentUser.avatar_url ?? null,
   });
   const voice = voiceProp ?? fallbackVoice;
+  const activeRoomVoiceParticipants =
+    voice.watchedRoomId === activeRoomId ? (voice.previewParticipants ?? []) : [];
+
+  useEffect(() => {
+    voice.setWatchedRoomId?.(activeRoomId);
+  }, [activeRoomId, voice.setWatchedRoomId]);
 
   useEffect(() => {
     if (openVoicePanelKey > 0) {
@@ -366,44 +370,6 @@ export function ChatsView({
   useEffect(() => {
     void loadInitialData();
   }, [loadInitialData]);
-
-  // Watch active room's voice channel presence even before joining (Discord-style join bar)
-  useEffect(() => {
-    const isConnectedHere = voice.isConnected && voice.activeVoiceRoomId === activeRoomId;
-    if (!activeRoomId || isConnectedHere || !supabase) {
-      setActiveRoomVoiceParticipants([]);
-      return;
-    }
-    const client = supabase;
-    if (
-      client
-        .getChannels()
-        .some((c) => c.topic === `realtime:voice-room:${activeRoomId}`)
-    ) {
-      return;
-    }
-    const ch = client.channel(`voice-room:${activeRoomId}`, {
-      config: { presence: { key: `room-bar-${currentUser.id}` } },
-    });
-    ch.on('presence', { event: 'sync' }, () => {
-      const state = ch.presenceState<VoiceParticipant>();
-      const byUser = new Map<string, VoiceParticipant>();
-      for (const entries of Object.values(state)) {
-        for (const entry of entries) {
-          if (entry && entry.userId) {
-            byUser.set(entry.userId, entry);
-          }
-        }
-      }
-      setActiveRoomVoiceParticipants(Array.from(byUser.values()));
-    });
-    ch.subscribe();
-    return () => {
-      if (client.getChannels().includes(ch)) {
-        void client.removeChannel(ch);
-      }
-    };
-  }, [activeRoomId, voice.isConnected, voice.activeVoiceRoomId, currentUser.id]);
 
   // Sync Always-On-Top Electron Game Overlay while in voice
   useEffect(() => {

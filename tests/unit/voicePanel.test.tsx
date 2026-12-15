@@ -10,6 +10,9 @@ import type { RoomMember } from '../../src/types/domain';
 function createMockVoice(overrides: Partial<UseVoiceChannelResult> = {}): UseVoiceChannelResult {
   return {
     participants: [],
+    previewParticipants: [],
+    watchedRoomId: null,
+    setWatchedRoomId: vi.fn(),
     remoteAudioStreams: {},
     remoteScreenStreams: {},
     localScreenStream: null,
