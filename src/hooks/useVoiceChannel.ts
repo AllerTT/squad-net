@@ -65,6 +65,8 @@ export interface UseVoiceChannelResult {
   isScreenSharing: boolean;
   voiceError: string | null;
   callStatusNotice: string | null;
+  voiceLogs?: string[];
+  clearVoiceLogs?: () => void;
   incomingVoiceInvite: VoiceInvitePayload | null;
   outgoingRings: OutgoingRingTarget[];
   peerVolumes: Record<string, number>;
@@ -138,6 +140,20 @@ export function useVoiceChannel({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [callStatusNotice, setCallStatusNotice] = useState<string | null>(null);
+  const [voiceLogs, setVoiceLogs] = useState<string[]>([]);
+
+  const appendVoiceLog = useCallback((msg: string) => {
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+    const entry = `[${ts}] ${msg}`;
+    // eslint-disable-next-line no-console
+    console.info('[VOICE]', entry);
+    setVoiceLogs((prev) => [...prev.slice(-79), entry]);
+  }, []);
+
+  const clearVoiceLogs = useCallback(() => {
+    setVoiceLogs([]);
+  }, []);
   const [incomingVoiceInvite, setIncomingVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [outgoingRings, setOutgoingRings] = useState<OutgoingRingTarget[]>([]);
   const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>({});
@@ -185,12 +201,15 @@ export function useVoiceChannel({
         });
         if (subscribed) {
           await tempCh.send({ type: 'broadcast', event, payload });
+          appendVoiceLog(`signal -> ${event} to ${targetUserId.slice(0, 6)} OK`);
+        } else {
+          appendVoiceLog(`signal -> ${event} to ${targetUserId.slice(0, 6)} TIMEOUT/ERR`);
         }
       } finally {
         void supabase.removeChannel(tempCh);
       }
     },
-    [],
+    [appendVoiceLog],
   );
 
   const clearOutgoingRing = useCallback((targetUserId: string) => {
@@ -293,6 +312,7 @@ export function useVoiceChannel({
       if (existing) return existing;
 
       const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
+      appendVoiceLog(`RTC createPeer(${peerId.slice(0, 6)}) iceServers=${iceServersRef.current.length}`);
 
       if (localAudioStreamRef.current) {
         for (const track of localAudioStreamRef.current.getAudioTracks()) {
@@ -310,6 +330,11 @@ export function useVoiceChannel({
 
       pc.onicecandidate = (event) => {
         if (!event.candidate || !channelRef.current) return;
+        const candStr = event.candidate.candidate || '';
+        const typMatch = candStr.match(/\btyp\s+(host|srflx|prflx|relay)\b/);
+        if (typMatch) {
+          appendVoiceLog(`ICE cand(${peerId.slice(0, 6)}): ${typMatch[1]}`);
+        }
         void channelRef.current.send({
           type: 'broadcast',
           event: 'webrtc_ice',
@@ -321,7 +346,12 @@ export function useVoiceChannel({
         });
       };
 
+      pc.oniceconnectionstatechange = () => {
+        appendVoiceLog(`ICE state(${peerId.slice(0, 6)}): ${pc.iceConnectionState}`);
+      };
+
       pc.ontrack = (event) => {
+        appendVoiceLog(`RTC ontrack(${peerId.slice(0, 6)}): ${event.track.kind}`);
         const stream = event.streams[0] ?? new MediaStream([event.track]);
         if (event.track.kind === 'audio') {
           setRemoteAudioStreams((prev) => ({ ...prev, [peerId]: stream }));
@@ -338,6 +368,7 @@ export function useVoiceChannel({
 
       let iceRestarted = false;
       pc.onconnectionstatechange = () => {
+        appendVoiceLog(`RTC conn(${peerId.slice(0, 6)}): ${pc.connectionState}`);
         if (pc.connectionState === 'connected') {
           iceRestarted = false;
         } else if (pc.connectionState === 'disconnected' && !iceRestarted) {
@@ -487,7 +518,8 @@ export function useVoiceChannel({
     void syncPresence();
   }, [sendOfferToPeer, syncPresence]);
 
-  const cleanupVoice = useCallback(async () => {
+  const cleanupVoice = useCallback(async (reason = 'unknown') => {
+    appendVoiceLog(`cleanupVoice(${reason}) prevRoom=${activeRoomIdRef.current?.slice(0, 6) ?? 'none'}`);
     stopSpeakingDetector();
     await clearAllOutgoingRings(true);
 
@@ -542,9 +574,9 @@ export function useVoiceChannel({
     setIsScreenSharing(false);
   }, [clearAllOutgoingRings, closePeer, stopSpeakingDetector]);
 
-  const leaveVoice = useCallback(async () => {
+  const leaveVoice = useCallback(async (reason = 'user_leave') => {
     joinSessionRef.current += 1;
-    await cleanupVoice();
+    await cleanupVoice(reason);
   }, [cleanupVoice]);
 
   const leaveVoiceRef = useRef(leaveVoice);
@@ -569,13 +601,17 @@ export function useVoiceChannel({
       }
 
       const mySessionId = ++joinSessionRef.current;
+      appendVoiceLog(`joinVoice(${roomId.slice(0, 6)}) session=${mySessionId}`);
       if (previewChannelRef.current) {
         const prevCh = previewChannelRef.current;
         previewChannelRef.current = null;
         await supabase.removeChannel(prevCh);
       }
-      await cleanupVoice();
-      if (joinSessionRef.current !== mySessionId) return;
+      await cleanupVoice('join_reset');
+      if (joinSessionRef.current !== mySessionId) {
+        appendVoiceLog(`joinVoice aborted(1) session=${mySessionId}`);
+        return;
+      }
       setVoiceError(null);
       setCallStatusNotice(null);
 
@@ -584,8 +620,15 @@ export function useVoiceChannel({
         iceServersRef.current = await fetchDynamicIceServers(
           sessionData.session?.access_token ?? null,
         );
+        const hasTurn = iceServersRef.current.some((s) =>
+          String(s.urls).includes('turn:'),
+        );
+        appendVoiceLog(
+          `ICE servers=${iceServersRef.current.length} hasTurn=${hasTurn}`,
+        );
       } catch {
         iceServersRef.current = ICE_SERVERS;
+        appendVoiceLog('ICE fetch failed, using STUN fallback');
       }
 
       if (joinSessionRef.current !== mySessionId) return;
@@ -616,6 +659,7 @@ export function useVoiceChannel({
       } catch (err) {
         if (joinSessionRef.current !== mySessionId) return;
         const message = err instanceof Error ? err.message : 'Нет доступа к микрофону';
+        appendVoiceLog(`getUserMedia ERROR: ${message}`);
         setVoiceError(message);
         return;
       }
@@ -657,6 +701,9 @@ export function useVoiceChannel({
           }
         }
         const list = Array.from(byUser.values());
+        appendVoiceLog(
+          `presence sync: ${list.length} users [${list.map((u) => u.userId.slice(0, 6)).join(',')}]`,
+        );
         setParticipants(list);
 
         for (const participant of list) {
@@ -735,6 +782,9 @@ export function useVoiceChannel({
       });
 
       channel.subscribe((status, err) => {
+        appendVoiceLog(
+          `voice-room status=${status}${err?.message ? ` err=${err.message}` : ''} isCurrent=${channelRef.current === channel}`,
+        );
         if (channelRef.current !== channel) return;
         if (status === 'SUBSCRIBED') {
           isConnectedRef.current = true;
@@ -753,6 +803,7 @@ export function useVoiceChannel({
         } else if (status === 'CLOSED') {
           isConnectedRef.current = false;
           setIsConnected(false);
+          setVoiceError('Голосовой канал закрыт сервером (CLOSED)');
         }
       });
     },
@@ -779,6 +830,7 @@ export function useVoiceChannel({
 
     callCh.on('broadcast', { event: 'call_ring' }, ({ payload }) => {
       const data = payload as VoiceInvitePayload;
+      appendVoiceLog(`recv call_ring from=${data?.fromUserId?.slice(0, 6) ?? '?'} room=${data?.roomId?.slice(0, 6) ?? '?'}`);
       if (!data || data.toUserId !== userId) return;
       if (activeRoomIdRef.current === data.roomId) return;
       setIncomingVoiceInvite(data);
@@ -786,6 +838,7 @@ export function useVoiceChannel({
 
     callCh.on('broadcast', { event: 'call_cancel' }, ({ payload }) => {
       const data = payload as { callId?: string };
+      appendVoiceLog(`recv call_cancel callId=${data?.callId ?? '?'}`);
       setIncomingVoiceInvite((prev) => {
         if (!prev) return null;
         if (!data?.callId || prev.callId === data.callId) return null;
@@ -795,6 +848,7 @@ export function useVoiceChannel({
 
     callCh.on('broadcast', { event: 'call_accept' }, ({ payload }) => {
       const data = payload as { fromUserId?: string };
+      appendVoiceLog(`recv call_accept from=${data?.fromUserId?.slice(0, 6) ?? '?'}`);
       if (data?.fromUserId) {
         clearOutgoingRing(data.fromUserId);
       }
@@ -806,6 +860,7 @@ export function useVoiceChannel({
         fromHandle?: string;
         roomType?: 'dm' | 'group';
       };
+      appendVoiceLog(`recv call_decline from=${data?.fromUserId?.slice(0, 6) ?? '?'} type=${data?.roomType ?? '?'}`);
       if (!data?.fromUserId) return;
       const target = outgoingRingsRef.current.find((r) => r.userId === data.fromUserId);
       clearOutgoingRing(data.fromUserId);
@@ -876,6 +931,7 @@ export function useVoiceChannel({
             fromUserId: userId,
           });
           if (roomType === 'dm') {
+            appendVoiceLog('DM ring timeout (30s) -> leaving voice');
             setCallStatusNotice(`@${target.handle} не отвечает (30 сек)`);
             void leaveVoiceRef.current();
           } else {
@@ -1117,6 +1173,8 @@ export function useVoiceChannel({
     isScreenSharing,
     voiceError,
     callStatusNotice,
+    voiceLogs,
+    clearVoiceLogs,
     incomingVoiceInvite,
     outgoingRings,
     peerVolumes,

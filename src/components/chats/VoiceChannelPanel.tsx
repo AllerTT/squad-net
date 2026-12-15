@@ -273,6 +273,8 @@ export function VoiceChannelPanel({
   const [screenSources, setScreenSources] = useState<ScreenSourceItem[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [loadingSources, setLoadingSources] = useState(false);
+  const [showVoiceLogs, setShowVoiceLogs] = useState(false);
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const [invitedUserIds, setInvitedUserIds] = useState<Record<string, boolean>>({});
   const [shareAudio, setShareAudio] = useState(true);
 
@@ -805,6 +807,55 @@ export function VoiceChannelPanel({
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </div>
+
+          {/* Diagnostic Voice Log */}
+          <div className="border-t border-[#2E2E34] pt-2">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setShowVoiceLogs((prev) => !prev)}
+                className="font-mono text-[10px] font-bold text-[#71717A] hover:text-[#F4F4F5]"
+              >
+                {showVoiceLogs ? '▼' : '▶'} [ ЛОГ ВОЙСА ({voice.voiceLogs?.length ?? 0}) ]
+              </button>
+              {showVoiceLogs && (voice.voiceLogs?.length ?? 0) > 0 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const text = (voice.voiceLogs ?? []).join('\n');
+                      void navigator.clipboard?.writeText(text).catch(() => {});
+                      setCopiedLogs(true);
+                      setTimeout(() => setCopiedLogs(false), 1500);
+                    }}
+                    className="border border-[#2E2E34] bg-[#242429] px-2 py-0.5 font-mono text-[10px] text-[#84CC16] hover:border-[#84CC16]"
+                  >
+                    {copiedLogs ? '[ СКОПИРОВАНО ]' : '[ КОПИРОВАТЬ ЛОГ ]'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => voice.clearVoiceLogs?.()}
+                    className="border border-[#2E2E34] bg-[#242429] px-2 py-0.5 font-mono text-[10px] text-[#A1A1AA] hover:text-[#F4F4F5]"
+                  >
+                    [ ОЧИСТИТЬ ]
+                  </button>
+                </div>
+              )}
+            </div>
+            {showVoiceLogs && (
+              <div className="mt-2 max-h-40 overflow-y-auto border border-[#2E2E34] bg-[#141417] p-2 font-mono text-[10px] leading-relaxed text-[#A1A1AA]">
+                {(voice.voiceLogs?.length ?? 0) === 0 ? (
+                  <div className="text-[#71717A]">Событий пока нет</div>
+                ) : (
+                  voice.voiceLogs!.map((line, i) => (
+                    <div key={i} className="break-all">
+                      {line}
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>
