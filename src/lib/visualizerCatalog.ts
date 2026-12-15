@@ -52,6 +52,7 @@ export function getVisualizerBarAppearance(
   totalBars: number,
   glowEnabled: boolean,
   rgbPhase: number,
+  glowColor?: string,
 ): { background: string; boxShadow?: string; peakColor: string } {
   const preset = getVisualizerPreset(presetId);
 
@@ -61,7 +62,7 @@ export function getVisualizerBarAppearance(
     return {
       background: color,
       peakColor: '#FFFFFF',
-      boxShadow: glowEnabled ? `0 0 8px ${color}` : undefined,
+      boxShadow: glowEnabled ? `0 0 8px ${glowColor ?? color}` : undefined,
     };
   }
 
@@ -71,7 +72,9 @@ export function getVisualizerBarAppearance(
     return {
       background: bg,
       peakColor: topColor,
-      boxShadow: glowEnabled ? `0 0 8px ${topColor}99` : undefined,
+      boxShadow: glowEnabled
+        ? `0 0 8px ${glowColor ? `${glowColor}cc` : `${topColor}99`}`
+        : undefined,
     };
   }
 
@@ -84,7 +87,9 @@ export function getVisualizerBarAppearance(
     return {
       background: color,
       peakColor: color,
-      boxShadow: glowEnabled ? `0 0 8px ${color}99` : undefined,
+      boxShadow: glowEnabled
+        ? `0 0 8px ${glowColor ? `${glowColor}cc` : `${color}99`}`
+        : undefined,
     };
   }
 
@@ -92,6 +97,8 @@ export function getVisualizerBarAppearance(
   return {
     background: color,
     peakColor: color,
-    boxShadow: glowEnabled ? `0 0 8px ${color}99` : undefined,
+    boxShadow: glowEnabled
+      ? `0 0 8px ${glowColor ? `${glowColor}cc` : `${color}99`}`
+      : undefined,
   };
 }

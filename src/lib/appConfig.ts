@@ -323,6 +323,9 @@ export async function saveAppConfig(patch: Partial<AppUserConfig>): Promise<AppU
   const current = readLocalConfig();
   const next = normalizeAppConfig({ ...current, ...patch });
   writeLocalConfig(next);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('squad:app-config-changed', { detail: next }));
+  }
 
   const electronApi = typeof window !== 'undefined' ? window.squadElectron : undefined;
   if (electronApi?.setConfig) {

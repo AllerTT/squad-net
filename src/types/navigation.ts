@@ -34,7 +34,9 @@ export type PlayerBarProps = {
   getFrequencyData?: () => Uint8Array | null;
   visualizerPresetId?: string;
   visualizerGlow?: boolean;
+  visualizerGlowColor?: string;
   bassPulseEnabled?: boolean;
+  bassPulseColor?: string;
 };
 
 export type AppShellProps = {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeAppConfig } from '../../src/lib/appConfig';
+import { PERSONAL_SHOP_CATALOG } from '../../src/lib/shopCatalog';
 import {
   VISUALIZER_PRESETS,
   getVisualizerBarAppearance,
@@ -48,5 +49,16 @@ describe('Visualizer Catalog, Screen Share Audio, and Media Keys Config', () => 
     expect(cfg.visualizerGlow).toBe(false);
     expect(cfg.mediaKeysEnabled).toBe(false);
     expect(cfg.mediaOsdOpacity).toBe(0.55);
+  });
+
+  it('supports independent neon glow color and requiresColor on vis_glow / vis_bass_pulse', () => {
+    const app = getVisualizerBarAppearance('solid_cyan', 0, 24, true, 0, '#EC4899');
+    expect(app.background).toBe('#22D3EE');
+    expect(app.boxShadow).toContain('#EC4899');
+
+    const glowItem = PERSONAL_SHOP_CATALOG.find((i) => i.id === 'vis_glow');
+    const bassItem = PERSONAL_SHOP_CATALOG.find((i) => i.id === 'vis_bass_pulse');
+    expect(glowItem?.requiresColor).toBe(true);
+    expect(bassItem?.requiresColor).toBe(true);
   });
 });

@@ -22,6 +22,7 @@ import {
 } from './lib/appConfig';
 import { installGlobalButtonClickSound } from './lib/soundSystem';
 import { toggleDisabledEffectId } from './lib/shopCatalog';
+import { VISUALIZER_PRESETS } from './lib/visualizerCatalog';
 import {
   INITIAL_UPDATER_STATE,
   reduceUpdaterState,
@@ -93,6 +94,13 @@ export function App() {
   const [disabledEffectIds, setDisabledEffectIds] = useState<string[]>(
     () => getAppConfig().disabledEffectIds,
   );
+  const [appConfigVersion, setAppConfigVersion] = useState(0);
+
+  useEffect(() => {
+    const onConfigChanged = () => setAppConfigVersion((v) => v + 1);
+    window.addEventListener('squad:app-config-changed', onConfigChanged);
+    return () => window.removeEventListener('squad:app-config-changed', onConfigChanged);
+  }, []);
 
   // Profile View data
   const [profileStats, setProfileStats] = useState({ wins: 0, losses: 0, streak: 0 });
@@ -152,15 +160,37 @@ export function App() {
     const activeVisPurchases = myPurchases.filter(
       (p) => !disabledEffectIds.includes(p.id) && Date.parse(p.expires_at) > Date.now(),
     );
-    const hasGlowPurchase = activeVisPurchases.some((p) => p.item_id === 'vis_glow');
-    const hasBassPulse = activeVisPurchases.some((p) => p.item_id === 'vis_bass_pulse');
+    const glowPurchase = activeVisPurchases.find((p) => p.item_id === 'vis_glow');
+    const bassPulsePurchase = activeVisPurchases.find((p) => p.item_id === 'vis_bass_pulse');
+    const activePresetPurchase = activeVisPurchases.find((p) =>
+      VISUALIZER_PRESETS.some((vp) => vp.shopItemId === p.item_id),
+    );
+    const purchasedPreset = activePresetPurchase
+      ? VISUALIZER_PRESETS.find((vp) => vp.shopItemId === activePresetPurchase.item_id)
+      : undefined;
+    const configuredPreset = VISUALIZER_PRESETS.find((vp) => vp.id === cfg.visualizerPresetId);
+    const isConfiguredUnlocked = configuredPreset
+      ? configuredPreset.free ||
+        activeVisPurchases.some((p) => p.item_id === configuredPreset.shopItemId)
+      : false;
+    const resolvedPresetId =
+      isConfiguredUnlocked && configuredPreset
+        ? configuredPreset.id
+        : (purchasedPreset?.id ?? 'multi_spectrum');
+
     return {
       ...rawPlayerProps,
-      visualizerPresetId: cfg.visualizerPresetId,
-      visualizerGlow: cfg.visualizerGlow || hasGlowPurchase,
-      bassPulseEnabled: hasBassPulse,
+      visualizerPresetId: resolvedPresetId,
+      visualizerGlow: Boolean(glowPurchase) && cfg.visualizerGlow,
+      visualizerGlowColor:
+        typeof glowPurchase?.payload?.color === 'string' ? glowPurchase.payload.color : undefined,
+      bassPulseEnabled: Boolean(bassPulsePurchase),
+      bassPulseColor:
+        typeof bassPulsePurchase?.payload?.color === 'string'
+          ? bassPulsePurchase.payload.color
+          : '#FB923C',
     };
-  }, [rawPlayerProps, myPurchases, disabledEffectIds]);
+  }, [rawPlayerProps, myPurchases, disabledEffectIds, appConfigVersion]);
 
   // Smart tray track tooltip + global media keys listener
   useEffect(() => {
@@ -1000,6 +1030,12 @@ export function App() {
           onPurchaseCreated={(purchase) => {
             setMyPurchases((prev) => [purchase, ...prev]);
             setPurchasesRefreshKey((k) => k + 1);
+            const matchedPreset = VISUALIZER_PRESETS.find(
+              (vp) => vp.shopItemId === purchase.item_id,
+            );
+            if (matchedPreset) {
+              void saveAppConfig({ visualizerPresetId: matchedPreset.id });
+            }
           }}
           onPurchaseUpdated={handlePurchaseUpdated}
           onPurchaseDeactivated={handlePurchaseDeactivated}

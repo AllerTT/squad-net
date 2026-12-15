@@ -265,8 +265,18 @@ export function ShopModal({
       return;
     }
 
+    const getExclusiveSlot = (category: string, id: string): string => {
+      if (category === 'visualizer_fx') {
+        if (id === 'vis_glow') return 'visualizer_glow';
+        if (id === 'vis_bass_pulse') return 'visualizer_bass_pulse';
+        return 'visualizer_preset';
+      }
+      return category;
+    };
+
+    const targetSlot = getExclusiveSlot(item.category, item.id);
     const existingSameCategory = activeItems.find(
-      (p) => p.category === item.category,
+      (p) => getExclusiveSlot(p.category, p.item_id) === targetSlot,
     );
     if (existingSameCategory) {
       setPendingReplace({
@@ -525,6 +535,15 @@ export function ShopModal({
     }
     if (p.category === 'entrance_banner' && typeof p.payload?.banner === 'string') {
       return `${name}: «${p.payload.banner}»`;
+    }
+    if (
+      (p.item_id === 'vis_glow' ||
+        p.item_id === 'vis_bass_pulse' ||
+        p.item_id === 'title_color' ||
+        p.item_id === 'title_neon') &&
+      typeof p.payload?.color === 'string'
+    ) {
+      return `${name} (${p.payload.color.toUpperCase()})`;
     }
     return name;
   };
@@ -846,7 +865,7 @@ export function ShopModal({
                               type="color"
                               value={titleColorInput}
                               onChange={(e) => setTitleColorInput(e.target.value)}
-                              aria-label="Цвет титула"
+                              aria-label="Выбор цвета"
                               className="h-7 w-9 cursor-pointer border border-[#2E2E34] bg-[#141417]"
                             />
                             <span className="font-mono text-[11px] text-[#A1A1AA]">

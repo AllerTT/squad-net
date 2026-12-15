@@ -48,8 +48,10 @@ export function PlayerBar({
   onSaveTrack,
   getFrequencyData,
   visualizerPresetId = 'multi_spectrum',
-  visualizerGlow = true,
+  visualizerGlow = false,
+  visualizerGlowColor,
   bassPulseEnabled = false,
+  bassPulseColor = '#FB923C',
 }: PlayerBarProps) {
   const safeDuration = duration > 0 ? duration : track?.duration_sec ?? 0;
   const effectiveVolume = isMuted ? 0 : volume;
@@ -135,8 +137,8 @@ export function PlayerBar({
             bassPulseEnabled && isPlaying
               ? {
                   transform: `scale(${1 + bassLevel * 0.08})`,
-                  boxShadow: `0 0 ${Math.round(6 + bassLevel * 16)}px rgba(132,204,22,0.65)`,
-                  borderColor: '#84CC16',
+                  boxShadow: `0 0 ${Math.round(6 + bassLevel * 16)}px ${bassPulseColor}a6`,
+                  borderColor: bassPulseColor,
                 }
               : undefined
           }
@@ -242,6 +244,7 @@ export function PlayerBar({
                   BAR_COUNT,
                   visualizerGlow,
                   rgbPhase,
+                  visualizerGlowColor,
                 )
               : null;
             return (
@@ -281,7 +284,10 @@ export function PlayerBar({
             onChange={(e) => onSeek(Number(e.target.value))}
             style={
               bassPulseEnabled && isPlaying
-                ? { boxShadow: `0 0 ${Math.round(4 + bassLevel * 12)}px rgba(251,146,60,0.7)` }
+                ? {
+                    boxShadow: `0 0 ${Math.round(4 + bassLevel * 12)}px ${bassPulseColor}b3`,
+                    accentColor: bassPulseColor,
+                  }
                 : undefined
             }
             className="flex-1 h-1.5 accent-[#FB923C] bg-[#2E2E34] rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
