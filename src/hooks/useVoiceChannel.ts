@@ -161,6 +161,7 @@ export function useVoiceChannel({
   const channelRef = useRef<RealtimeChannel | null>(null);
   const previewChannelRef = useRef<RealtimeChannel | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  const joiningRoomRef = useRef<string | null>(null);
   const isConnectedRef = useRef(false);
   const iceServersRef = useRef<RTCIceServer[]>(ICE_SERVERS);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -455,11 +456,24 @@ export function useVoiceChannel({
 
         const buffer = new Uint8Array(analyser.fftSize);
         let lastSpeakingSyncAt = 0;
+        const emitSpeaking = (speaking: boolean) => {
+          presenceFlagsRef.current.isSpeaking = speaking;
+          setParticipants((prev) =>
+            prev.map((p) => (p.userId === userId ? { ...p, isSpeaking: speaking } : p)),
+          );
+          if (channelRef.current && isConnectedRef.current) {
+            void channelRef.current.send({
+              type: 'broadcast',
+              event: 'speaking_state',
+              payload: { userId, isSpeaking: speaking },
+            });
+          }
+        };
+
         speakingTimerRef.current = setInterval(() => {
           if (presenceFlagsRef.current.isMuted || presenceFlagsRef.current.isDeafened) {
             if (presenceFlagsRef.current.isSpeaking) {
-              presenceFlagsRef.current.isSpeaking = false;
-              void syncPresence();
+              emitSpeaking(false);
             }
             return;
           }
@@ -474,18 +488,17 @@ export function useVoiceChannel({
           const now = Date.now();
           if (
             nextSpeaking !== presenceFlagsRef.current.isSpeaking &&
-            now - lastSpeakingSyncAt >= 250
+            now - lastSpeakingSyncAt >= 600
           ) {
             lastSpeakingSyncAt = now;
-            presenceFlagsRef.current.isSpeaking = nextSpeaking;
-            void syncPresence();
+            emitSpeaking(nextSpeaking);
           }
-        }, 120);
+        }, 150);
       } catch {
         // AudioContext unavailable
       }
     },
-    [stopSpeakingDetector, syncPresence],
+    [stopSpeakingDetector, userId],
   );
 
   const stopScreenShare = useCallback(() => {
@@ -591,6 +604,10 @@ export function useVoiceChannel({
         return;
       }
       if (!userId || !roomId) return;
+      if (joiningRoomRef.current === roomId) {
+        appendVoiceLog(`joinVoice(${roomId.slice(0, 6)}) ignored (already joining)`);
+        return;
+      }
       if (
         activeRoomIdRef.current === roomId &&
         channelRef.current &&
@@ -600,6 +617,7 @@ export function useVoiceChannel({
         return;
       }
 
+      joiningRoomRef.current = roomId;
       const mySessionId = ++joinSessionRef.current;
       appendVoiceLog(`joinVoice(${roomId.slice(0, 6)}) session=${mySessionId}`);
       if (previewChannelRef.current) {
@@ -610,6 +628,7 @@ export function useVoiceChannel({
       await cleanupVoice('join_reset');
       if (joinSessionRef.current !== mySessionId) {
         appendVoiceLog(`joinVoice aborted(1) session=${mySessionId}`);
+        if (joiningRoomRef.current === roomId) joiningRoomRef.current = null;
         return;
       }
       setVoiceError(null);
@@ -658,6 +677,7 @@ export function useVoiceChannel({
         }
       } catch (err) {
         if (joinSessionRef.current !== mySessionId) return;
+        if (joiningRoomRef.current === roomId) joiningRoomRef.current = null;
         const message = err instanceof Error ? err.message : 'Нет доступа к микрофону';
         appendVoiceLog(`getUserMedia ERROR: ${message}`);
         setVoiceError(message);
@@ -665,6 +685,7 @@ export function useVoiceChannel({
       }
 
       if (joinSessionRef.current !== mySessionId) {
+        if (joiningRoomRef.current === roomId) joiningRoomRef.current = null;
         for (const track of audioStream.getTracks()) track.stop();
         return;
       }
@@ -781,29 +802,42 @@ export function useVoiceChannel({
         }
       });
 
+      channel.on('broadcast', { event: 'speaking_state' }, ({ payload }) => {
+        const data = payload as { userId?: string; isSpeaking?: boolean };
+        if (!data?.userId) return;
+        setParticipants((prev) =>
+          prev.map((p) =>
+            p.userId === data.userId ? { ...p, isSpeaking: Boolean(data.isSpeaking) } : p,
+          ),
+        );
+      });
+
       channel.subscribe((status, err) => {
         appendVoiceLog(
           `voice-room status=${status}${err?.message ? ` err=${err.message}` : ''} isCurrent=${channelRef.current === channel}`,
         );
         if (channelRef.current !== channel) return;
         if (status === 'SUBSCRIBED') {
+          if (joiningRoomRef.current === roomId) joiningRoomRef.current = null;
           isConnectedRef.current = true;
           setIsConnected(true);
           setActiveVoiceRoomId(roomId);
           setConnectedAt((prev) => prev ?? Date.now());
           void syncPresence();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          isConnectedRef.current = false;
-          setIsConnected(false);
-          setVoiceError(
-            err?.message
-              ? `Ошибка голосового канала: ${err.message}`
-              : `Ошибка подключения к голосовому каналу (${status})`,
-          );
+          if (joiningRoomRef.current === roomId) joiningRoomRef.current = null;
+          if (!isConnectedRef.current) {
+            setVoiceError(
+              err?.message
+                ? `Ошибка голосового канала: ${err.message}`
+                : `Ошибка подключения к голосовому каналу (${status})`,
+            );
+          }
         } else if (status === 'CLOSED') {
-          isConnectedRef.current = false;
-          setIsConnected(false);
-          setVoiceError('Голосовой канал закрыт сервером (CLOSED)');
+          if (joiningRoomRef.current === roomId) joiningRoomRef.current = null;
+          if (!isConnectedRef.current) {
+            setVoiceError('Голосовой канал закрыт до подключения (CLOSED)');
+          }
         }
       });
     },
