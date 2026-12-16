@@ -2559,117 +2559,66 @@ export function ChatsView({
           voice.activeVoiceRoomId === activeRoom.id &&
           !isVoiceStageCollapsed &&
           (uiStyle !== 'minimal' ? (
-            <div className="border-b border-[#84CC16]/40 bg-[#18181B] px-4 py-3 font-mono">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#84CC16]">
-                  <span className="h-2 w-2 rounded-full bg-[#84CC16] animate-pulse" />
-                  <span>ГОЛОСОВОЙ КАНАЛ ({voice.participants.length})</span>
-                  {voice.voiceError && (
-                    <span className="text-red-400">— {voice.voiceError}</span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={voice.toggleMute}
-                    className={`border px-2 py-1 text-[10px] font-bold ${
-                      voice.isMuted
-                        ? 'border-red-500/60 bg-red-500/15 text-red-400'
-                        : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
-                    }`}
-                  >
-                    {voice.isMuted ? '[ МИКР ВЫКЛ ]' : '[ МИКР ]'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={voice.toggleDeafen}
-                    className={`border px-2 py-1 text-[10px] font-bold ${
-                      voice.isDeafened
-                        ? 'border-[#FB923C]/60 bg-[#FB923C]/15 text-[#FB923C]'
-                        : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
-                    }`}
-                  >
-                    {voice.isDeafened ? '[ ЗВУК ВЫКЛ ]' : '[ ЗВУК ]'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (voice.isScreenSharing) {
-                        voice.stopScreenShare();
-                        setIsVoiceScreenPopoverOpen(false);
-                        return;
-                      }
-                      setIsVoiceScreenPopoverOpen(true);
-                      setIsVoiceMoreOpen(false);
-                      if (window.squadElectron?.getScreenSources) {
-                        void window.squadElectron
-                          .getScreenSources()
-                          .then((srcs) => setVoiceScreenSources(srcs ?? []))
-                          .catch(() => setVoiceScreenSources([]));
-                      }
-                    }}
-                    className={`border px-2 py-1 text-[10px] font-bold ${
-                      voice.isScreenSharing
-                        ? 'border-[#84CC16] bg-[#84CC16]/20 text-[#84CC16]'
-                        : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
-                    }`}
-                  >
-                    {voice.isScreenSharing ? '[ СТОП ДЕМКИ ]' : '[ ДЕМКА ]'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsVoiceLogsOpen((prev) => !prev)}
-                    className="border border-[#2E2E34] bg-[#242429] px-2 py-1 text-[10px] text-[#A1A1AA] hover:border-[#84CC16] hover:text-[#F4F4F5]"
-                  >
-                    [ ЛОГ ]
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsVoiceStageCollapsed(true)}
-                    className="border border-[#2E2E34] bg-[#242429] px-2 py-1 text-[10px] text-[#A1A1AA] hover:text-[#F4F4F5]"
-                  >
-                    [ СВЕРНУТЬ ]
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void voice.leaveVoice()}
-                    className="border border-red-500/60 bg-red-500/15 px-2 py-1 text-[10px] font-bold text-red-400 hover:bg-red-500 hover:text-[#141417]"
-                  >
-                    [ ВЫЙТИ ]
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {voice.participants.map((p) => (
-                  <div
-                    key={p.userId}
-                    className={`flex items-center gap-2 border px-2.5 py-1.5 text-xs ${
-                      p.isSpeaking
-                        ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#F4F4F5]'
-                        : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA]'
-                    }`}
-                  >
-                    <span className="font-bold">
-                      {streamerMode ? '***' : p.displayName || `@${p.handle}`}
-                    </span>
-                    {p.isMuted && <MicOff className="h-3 w-3 text-red-400" />}
-                    {p.isDeafened && <HeadphoneOff className="h-3 w-3 text-[#FB923C]" />}
-                    {p.isScreenSharing && <Monitor className="h-3 w-3 text-[#84CC16]" />}
-                  </div>
-                ))}
-              </div>
-
-              {isVoiceLogsOpen && (
-                <div className="mt-2 max-h-24 overflow-y-auto border border-[#2E2E34] bg-[#141417] p-1.5 text-[10px] text-[#A1A1AA]">
-                  {(voice.voiceLogs ?? []).slice(-12).map((line, i) => (
-                    <div key={i} className="truncate">
-                      {line}
-                    </div>
-                  ))}
+            <div className="relative border-b border-[#84CC16]/40 bg-[#18181B] px-4 py-4 font-mono">
+              {voice.voiceError && (
+                <div className="mb-2 text-center text-xs text-red-400">
+                  {voice.voiceError}
                 </div>
               )}
 
+              {/* Centered avatars in classic retro-tactile style */}
+              <div className="flex flex-wrap items-center justify-center gap-4 py-1.5">
+                {voice.participants.map((p) => {
+                  const display = streamerMode
+                    ? '***'
+                    : p.displayName || (p.handle ? `@${p.handle}` : 'ОПЕРАТОР');
+                  const initials = display.replace(/^@/, '').slice(0, 2).toUpperCase();
+                  return (
+                    <div key={p.userId} className="flex flex-col items-center gap-1.5">
+                      <div
+                        className={`relative flex h-14 w-14 items-center justify-center border-2 bg-[#242429] text-sm font-bold text-[#F4F4F5] transition-all ${
+                          p.isSpeaking
+                            ? 'border-[#84CC16] shadow-[0_0_16px_rgba(132,204,22,0.45)]'
+                            : 'border-[#2E2E34]'
+                        }`}
+                      >
+                        {p.avatarUrl ? (
+                          <img
+                            src={p.avatarUrl}
+                            alt={display}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span className="text-[#84CC16]">{initials}</span>
+                        )}
+                        {p.isScreenSharing && (
+                          <span className="absolute -bottom-1.5 border border-[#FB923C] bg-[#141417] px-1 py-0.2 text-[8px] font-bold text-[#FB923C]">
+                            LIVE
+                          </span>
+                        )}
+                        {(p.isMuted || p.isDeafened) && (
+                          <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center border border-[#2E2E34] bg-[#141417]">
+                            {p.isDeafened ? (
+                              <HeadphoneOff className="h-3 w-3 text-[#FB923C]" />
+                            ) : (
+                              <MicOff className="h-3 w-3 text-red-400" />
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`max-w-[100px] truncate text-[11px] font-bold ${
+                          p.isSpeaking ? 'text-[#84CC16]' : 'text-[#A1A1AA]'
+                        }`}
+                      >
+                        {display}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Embedded screen share stage (classic) */}
               {Object.entries(voice.remoteScreenStreams).map(([peerId, stream]) => {
                 const peer = voice.participants.find((u) => u.userId === peerId);
                 const peerName = streamerMode
@@ -2677,8 +2626,8 @@ export function ChatsView({
                   : peer?.displayName || (peer?.handle ? `@${peer.handle}` : 'Экран');
                 const isScreenMuted = Boolean(mutedScreenPeers[peerId]);
                 return (
-                  <div key={peerId} className="mt-2 border border-[#2E2E34] bg-[#141417] p-2">
-                    <div className="mb-1 flex items-center justify-between text-[10px] text-[#84CC16]">
+                  <div key={peerId} className="mx-auto mt-3 max-w-2xl border border-[#2E2E34] bg-[#141417] p-2">
+                    <div className="mb-1.5 flex items-center justify-between text-[10px] text-[#84CC16]">
                       <span>СТРИМ: {peerName}</span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -2722,11 +2671,159 @@ export function ChatsView({
                           el.muted = isScreenMuted;
                         }
                       }}
-                      className="max-h-56 w-full bg-black object-contain"
+                      className="max-h-60 w-full bg-black object-contain"
                     />
                   </div>
                 );
               })}
+
+              {/* Centered control bar in classic retro-tactile style */}
+              <div className="mt-3 flex items-center justify-center gap-2">
+                <div className="relative flex items-center gap-1.5 border border-[#2E2E34] bg-[#1E1E22] px-2 py-1.5 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={voice.toggleMute}
+                    title={voice.isMuted ? 'Включить микрофон' : 'Выключить микрофон'}
+                    className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                      voice.isMuted
+                        ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                        : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]'
+                    }`}
+                  >
+                    {voice.isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={voice.toggleDeafen}
+                    title={voice.isDeafened ? 'Включить звук' : 'Отключить звук'}
+                    className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                      voice.isDeafened
+                        ? 'border-[#FB923C]/60 bg-[#FB923C]/15 text-[#FB923C]'
+                        : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]'
+                    }`}
+                  >
+                    {voice.isDeafened ? (
+                      <HeadphoneOff className="h-4 w-4" />
+                    ) : (
+                      <Headphones className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (voice.isScreenSharing) {
+                        voice.stopScreenShare();
+                        setIsVoiceScreenPopoverOpen(false);
+                        return;
+                      }
+                      setIsVoiceScreenPopoverOpen(true);
+                      setIsVoiceMoreOpen(false);
+                      if (window.squadElectron?.getScreenSources) {
+                        void window.squadElectron
+                          .getScreenSources()
+                          .then((srcs) => setVoiceScreenSources(srcs ?? []))
+                          .catch(() => setVoiceScreenSources([]));
+                      }
+                    }}
+                    title={voice.isScreenSharing ? 'Остановить трансляцию' : 'Демонстрация экрана'}
+                    className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                      voice.isScreenSharing
+                        ? 'border-[#84CC16] bg-[#84CC16] text-[#141417]'
+                        : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16] hover:text-[#84CC16]'
+                    }`}
+                  >
+                    {voice.isScreenSharing ? (
+                      <MonitorOff className="h-4 w-4" />
+                    ) : (
+                      <Monitor className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsVoiceMoreOpen((prev) => !prev);
+                      setIsVoiceScreenPopoverOpen(false);
+                    }}
+                    title="Ещё (пригласить, лог, свернуть)"
+                    className="flex h-9 w-9 items-center justify-center border border-[#2E2E34] bg-[#242429] text-[#A1A1AA] transition-colors hover:border-[#84CC16] hover:text-[#F4F4F5]"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+
+                  {isVoiceMoreOpen && (
+                    <div className="absolute bottom-full right-0 z-40 mb-2 w-64 border border-[#2E2E34] bg-[#18181B] p-2 text-xs text-[#F4F4F5] shadow-2xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsVoiceStageCollapsed(true);
+                          setIsVoiceMoreOpen(false);
+                        }}
+                        className="mb-1.5 w-full border border-[#2E2E34] bg-[#242429] px-2.5 py-1.5 text-left text-[10px] hover:border-[#84CC16]"
+                      >
+                        [ СВЕРНУТЬ ПАНЕЛЬ ]
+                      </button>
+                      {activeRoom.members
+                        .filter(
+                          (m) =>
+                            m.user_id !== currentUser.id &&
+                            !voice.participants.some((p) => p.userId === m.user_id),
+                        )
+                        .map((m) => {
+                          const label = streamerMode
+                            ? '***'
+                            : m.profile?.display_name || `@${m.profile?.handle ?? 'user'}`;
+                          return (
+                            <button
+                              key={m.user_id}
+                              type="button"
+                              onClick={() => {
+                                void voice.inviteMemberToVoice(
+                                  m.user_id,
+                                  m.profile?.handle,
+                                  activeRoom.type,
+                                  activeRoom.name ?? undefined,
+                                );
+                                setIsVoiceMoreOpen(false);
+                              }}
+                              className="mb-1 flex w-full items-center justify-between border border-[#2E2E34] bg-[#242429] px-2.5 py-1.5 text-left text-[10px] hover:border-[#84CC16]"
+                            >
+                              <span className="truncate">ПОЗВАТЬ: {label}</span>
+                              <span className="text-[#84CC16]">+</span>
+                            </button>
+                          );
+                        })}
+                      <button
+                        type="button"
+                        onClick={() => setIsVoiceLogsOpen((prev) => !prev)}
+                        className="mt-1 w-full border border-[#2E2E34] px-2.5 py-1 text-left text-[10px] text-[#A1A1AA] hover:border-[#84CC16] hover:text-[#F4F4F5]"
+                      >
+                        {isVoiceLogsOpen ? '[ СКРЫТЬ ЛОГ ]' : '[ ЛОГ ВОЙСА ]'}
+                      </button>
+                      {isVoiceLogsOpen && (
+                        <div className="mt-1.5 max-h-28 overflow-y-auto border border-[#2E2E34] bg-[#141417] p-1.5 text-[9px] text-[#A1A1AA]">
+                          {(voice.voiceLogs ?? []).slice(-12).map((line, i) => (
+                            <div key={i} className="truncate">
+                              {line}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void voice.leaveVoice()}
+                  title="Отключиться"
+                  className="flex h-10 w-12 items-center justify-center border border-red-500/70 bg-red-500 text-[#141417] shadow-lg transition-colors hover:bg-red-400"
+                >
+                  <PhoneOff className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="relative border-b border-white/10 bg-[#0B0C0F] px-4 py-4">
@@ -3004,9 +3101,23 @@ export function ChatsView({
 
         {isVoiceScreenPopoverOpen && !voice.isScreenSharing && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-            <div className="w-full max-w-sm rounded-xl border border-[#2E2E34] bg-[#1E1F22] p-4 text-xs text-[#DBDEE1] shadow-2xl">
+            <div
+              className={
+                uiStyle === 'minimal'
+                  ? 'w-full max-w-sm rounded-xl border border-white/10 bg-[#1E1F22] p-4 text-xs text-[#DBDEE1] shadow-2xl'
+                  : 'w-full max-w-sm border border-[#2E2E34] bg-[#18181B] p-4 font-mono text-xs text-[#F4F4F5] shadow-2xl'
+              }
+            >
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-sm font-bold text-white">Демонстрация экрана</span>
+                <span
+                  className={
+                    uiStyle === 'minimal'
+                      ? 'text-sm font-bold text-white'
+                      : 'text-xs font-bold tracking-wider text-[#84CC16]'
+                  }
+                >
+                  {uiStyle === 'minimal' ? 'Демонстрация экрана' : '[ ДЕМОНСТРАЦИЯ ЭКРАНА ]'}
+                </span>
                 <button
                   type="button"
                   onClick={() => setIsVoiceScreenPopoverOpen(false)}
@@ -3021,10 +3132,14 @@ export function ChatsView({
                     key={res}
                     type="button"
                     onClick={() => setVoiceScreenRes(res)}
-                    className={`flex-1 rounded-md py-1.5 text-[11px] font-semibold ${
-                      voiceScreenRes === res
-                        ? 'bg-[#5865F2] text-white'
-                        : 'bg-[#2B2D31] text-[#949BA4] hover:text-white'
+                    className={`flex-1 py-1.5 text-[11px] font-semibold ${
+                      uiStyle === 'minimal'
+                        ? voiceScreenRes === res
+                          ? 'rounded-md bg-[#5865F2] text-white'
+                          : 'rounded-md bg-[#2B2D31] text-[#949BA4] hover:text-white'
+                        : voiceScreenRes === res
+                          ? 'border border-[#84CC16] bg-[#84CC16] text-[#141417]'
+                          : 'border border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:border-[#84CC16]'
                     }`}
                   >
                     {res}
@@ -3037,17 +3152,27 @@ export function ChatsView({
                     key={fps}
                     type="button"
                     onClick={() => setVoiceScreenFps(fps)}
-                    className={`flex-1 rounded-md py-1.5 text-[11px] font-semibold ${
-                      voiceScreenFps === fps
-                        ? 'bg-[#5865F2] text-white'
-                        : 'bg-[#2B2D31] text-[#949BA4] hover:text-white'
+                    className={`flex-1 py-1.5 text-[11px] font-semibold ${
+                      uiStyle === 'minimal'
+                        ? voiceScreenFps === fps
+                          ? 'rounded-md bg-[#5865F2] text-white'
+                          : 'rounded-md bg-[#2B2D31] text-[#949BA4] hover:text-white'
+                        : voiceScreenFps === fps
+                          ? 'border border-[#84CC16] bg-[#84CC16] text-[#141417]'
+                          : 'border border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:border-[#84CC16]'
                     }`}
                   >
                     {fps} FPS
                   </button>
                 ))}
               </div>
-              <label className="mb-3 flex cursor-pointer items-center justify-between rounded-md bg-[#2B2D31] px-3 py-2 text-[11px]">
+              <label
+                className={`mb-3 flex cursor-pointer items-center justify-between px-3 py-2 text-[11px] ${
+                  uiStyle === 'minimal'
+                    ? 'rounded-md bg-[#2B2D31]'
+                    : 'border border-[#2E2E34] bg-[#242429]'
+                }`}
+              >
                 <span>Транслировать звук (ПК)</span>
                 <input
                   type="checkbox"
@@ -3070,13 +3195,17 @@ export function ChatsView({
                           voiceScreenAudio,
                         );
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-md bg-[#2B2D31] p-2 text-left text-[11px] hover:bg-[#35373C]"
+                      className={`flex w-full items-center gap-2.5 p-2 text-left text-[11px] ${
+                        uiStyle === 'minimal'
+                          ? 'rounded-md bg-[#2B2D31] hover:bg-[#35373C]'
+                          : 'border border-[#2E2E34] bg-[#242429] hover:border-[#84CC16]'
+                      }`}
                     >
                       {src.thumbnailDataUrl && (
                         <img
                           src={src.thumbnailDataUrl}
                           alt={src.name}
-                          className="h-9 w-14 shrink-0 rounded object-cover"
+                          className="h-9 w-14 shrink-0 object-cover"
                         />
                       )}
                       <span className="truncate font-medium">{src.name}</span>
@@ -3095,9 +3224,13 @@ export function ChatsView({
                       voiceScreenAudio,
                     );
                   }}
-                  className="w-full rounded-md bg-[#5865F2] py-2 font-semibold text-white hover:bg-[#4752C4]"
+                  className={`w-full py-2 font-semibold ${
+                    uiStyle === 'minimal'
+                      ? 'rounded-md bg-[#5865F2] text-white hover:bg-[#4752C4]'
+                      : 'border border-[#84CC16] bg-[#84CC16] text-[#141417] hover:bg-[#a3e635]'
+                  }`}
                 >
-                  Выбрать экран
+                  {uiStyle === 'minimal' ? 'Выбрать экран' : '[ ВЫБРАТЬ ЭКРАН ]'}
                 </button>
               )}
             </div>

@@ -684,7 +684,7 @@ export function SettingsView({
                     {(
                       [
                         { id: 'classic', label: 'Классика (Ретро-тактика)' },
-                        { id: 'minimal', label: 'Минимализм (Discord)' },
+                        { id: 'minimal', label: 'Минимальный стиль' },
                       ] as const
                     ).map((opt) => (
                       <button
