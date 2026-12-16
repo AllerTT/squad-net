@@ -126,6 +126,7 @@ export interface OverlayUpdatePayload {
   roomName: string;
   members: OverlayMemberItem[];
   config: OverlayConfigPayload;
+  uiStyle?: 'classic' | 'minimal';
 }
 
 export interface UpdaterCheckResult {

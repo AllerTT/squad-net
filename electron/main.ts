@@ -638,6 +638,7 @@ interface OverlayPayload {
     showAvatars: boolean;
     showEffects: boolean;
   };
+  uiStyle?: 'classic' | 'minimal';
 }
 
 function escapeOverlayHtml(str: string): string {
@@ -650,9 +651,62 @@ function escapeOverlayHtml(str: string): string {
 }
 
 function buildOverlayBodyHtml(payload: OverlayPayload): string {
-  const { roomName, members, config } = payload;
+  const { roomName, members, config, uiStyle = 'classic' } = payload;
   const isCompact = config.style === 'compact';
   const alpha = Math.max(0.15, Math.min(1, Number(config.opacity) || 0.88));
+
+  if (uiStyle !== 'minimal') {
+    const rows = members
+      .slice(0, 8)
+      .map((m) => {
+        const speakGlow =
+          config.showEffects && m.isSpeaking
+            ? 'box-shadow: 0 0 10px rgba(132,204,22,0.55); border-color: #84CC16;'
+            : 'border-color: #2E2E34;';
+        const dotColor = m.isSpeaking
+          ? '#84CC16'
+          : m.isDeafened
+            ? '#EF4444'
+            : m.isMuted
+              ? '#FB923C'
+              : '#52525B';
+        const avatarHtml = config.showAvatars
+          ? m.avatarUrl
+            ? `<img src="${escapeOverlayHtml(m.avatarUrl)}" style="width:${isCompact ? 18 : 24}px;height:${isCompact ? 18 : 24}px;object-fit:cover;border:1px solid #2E2E34;" />`
+            : `<div style="width:${isCompact ? 18 : 24}px;height:${isCompact ? 18 : 24}px;background:#18181B;border:1px solid #2E2E34;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#84CC16;">${escapeOverlayHtml(m.handle.slice(0, 2).toUpperCase())}</div>`
+          : '';
+        const badges = [
+          m.isScreenSharing ? '<span style="color:#FB923C;">[LIVE]</span>' : '',
+          m.isDeafened ? '<span style="color:#EF4444;">[DEAF]</span>' : m.isMuted ? '<span style="color:#FB923C;">[MUTE]</span>' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:${isCompact ? '3px 6px' : '5px 8px'};background:rgba(24,24,27,0.92);border:1px solid #2E2E34;${speakGlow}">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};flex-shrink:0;"></span>
+            ${avatarHtml}
+            <span style="font-size:${isCompact ? '11px' : '12px'};font-weight:${m.isSpeaking ? '800' : '600'};color:${m.isSpeaking ? '#84CC16' : '#F4F4F5'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@${escapeOverlayHtml(m.handle)}</span>
+          </div>
+          <div style="font-size:9px;font-weight:700;flex-shrink:0;">${badges}</div>
+        </div>`;
+      })
+      .join('');
+
+    const headerHtml = isCompact
+      ? ''
+      : `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;background:rgba(30,30,34,0.96);border-bottom:1px solid #2E2E34;font-size:10px;font-weight:700;color:#84CC16;letter-spacing:0.06em;">
+          <span>SQUAD_NET // #${escapeOverlayHtml(roomName)}</span>
+          <span>${members.length}</span>
+        </div>`;
+
+    return `<div style="opacity:${alpha};font-family:Consolas,monospace;background:rgba(20,20,23,0.92);border:1px solid ${config.showEffects ? 'rgba(132,204,22,0.55)' : '#2E2E34'};overflow:hidden;">
+      ${headerHtml}
+      <div style="padding:${isCompact ? '4px' : '6px'};display:flex;flex-direction:column;gap:4px;">
+        ${rows}
+      </div>
+    </div>`;
+  }
 
   const rows = members
     .slice(0, 8)

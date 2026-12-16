@@ -106,6 +106,9 @@ export function NavRail({
   const [enableDragLayout, setEnableDragLayout] = useState<boolean>(
     () => getAppConfig().enableDragLayout,
   );
+  const [uiStyle, setUiStyle] = useState<'classic' | 'minimal'>(
+    () => getAppConfig().uiStyle,
+  );
   const [dragTabId, setDragTabId] = useState<TabId | null>(null);
   const statusContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -114,6 +117,7 @@ export function NavRail({
       const cfg = getAppConfig();
       setNavOrder(cfg.navOrder);
       setEnableDragLayout(cfg.enableDragLayout);
+      setUiStyle(cfg.uiStyle);
     };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
@@ -250,8 +254,16 @@ export function NavRail({
     );
   }
 
+  const isMinimal = uiStyle === 'minimal';
+
   return (
-    <aside className="w-[76px] md:w-[92px] shrink-0 bg-[#18181B] border-x border-[#2E2E34] flex flex-col items-center justify-between py-2 px-1.5 md:px-2 select-none">
+    <aside
+      className={`shrink-0 flex flex-col items-center justify-between py-2.5 select-none ${
+        isMinimal
+          ? 'w-[68px] bg-[#111217] border-r border-white/5 px-2'
+          : 'w-[76px] md:w-[92px] bg-[#18181B] border-x border-[#2E2E34] px-1.5 md:px-2'
+      }`}
+    >
       <div className="w-full flex flex-col items-center gap-1.5">
         {enableDragLayout && (
           <div
@@ -299,29 +311,45 @@ export function NavRail({
               }}
               onDragEnd={() => setDragTabId(null)}
               onClick={() => onTabChange(item.id)}
+              title={item.label}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative w-full py-2.5 px-1.5 rounded-lg border flex flex-col items-center justify-center gap-1.5 transition-all ${
-                isActive
-                  ? 'bg-[#84CC16] text-[#141417] border-[#84CC16] shadow-[0_0_16px_rgba(132,204,22,0.25)] font-semibold'
-                  : 'bg-[#1E1E22] text-[#A1A1AA] border-[#2E2E34] hover:text-[#F4F4F5] hover:bg-[#242429] hover:border-[#3F3F46]'
-              }`}
+              className={
+                isMinimal
+                  ? `relative mx-auto flex h-11 w-11 items-center justify-center transition-all ${
+                      isActive
+                        ? 'rounded-xl bg-[#5865F2] text-white shadow-md'
+                        : 'rounded-2xl bg-[#1E2028] text-[#949BA4] hover:rounded-xl hover:bg-[#5865F2]/20 hover:text-white'
+                    }`
+                  : `relative w-full py-2.5 px-1.5 rounded-lg border flex flex-col items-center justify-center gap-1.5 transition-all ${
+                      isActive
+                        ? 'bg-[#84CC16] text-[#141417] border-[#84CC16] shadow-[0_0_16px_rgba(132,204,22,0.25)] font-semibold'
+                        : 'bg-[#1E1E22] text-[#A1A1AA] border-[#2E2E34] hover:text-[#F4F4F5] hover:bg-[#242429] hover:border-[#3F3F46]'
+                    }`
+              }
             >
-              {isActive && !showBadge && (
+              {isMinimal && isActive && (
+                <span className="absolute -left-2 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-white" />
+              )}
+              {!isMinimal && isActive && !showBadge && (
                 <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#141417]" />
               )}
               {showBadge && (
                 <span
-                  className={`absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full font-mono text-[10px] font-bold flex items-center justify-center ${
-                    isActive
-                      ? 'bg-[#141417] text-[#84CC16]'
-                      : 'bg-[#FB923C] text-[#141417]'
+                  className={`absolute ${isMinimal ? '-top-1 -right-1' : 'top-1 right-1'} min-w-[18px] h-[18px] px-1 rounded-full font-mono text-[10px] font-bold flex items-center justify-center ${
+                    isMinimal
+                      ? 'bg-[#DA373C] text-white'
+                      : isActive
+                        ? 'bg-[#141417] text-[#84CC16]'
+                        : 'bg-[#FB923C] text-[#141417]'
                   }`}
                 >
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
               <Icon className="w-5 h-5" />
-              <span className="text-[10px] md:text-[11px] leading-tight text-center">{item.label}</span>
+              {!isMinimal && (
+                <span className="text-[10px] md:text-[11px] leading-tight text-center">{item.label}</span>
+              )}
             </button>
           );
         })}
@@ -371,13 +399,17 @@ export function NavRail({
           onClick={() => setStatusMenuOpen((prev) => !prev)}
           className="w-full flex flex-col items-center gap-1 text-center rounded-md p-1 transition-colors hover:bg-[#242429]"
         >
-          <div className="w-8 h-8 rounded-md bg-[#242429] border border-[#2E2E34] flex items-center justify-center relative">
+          <div
+            className={`w-9 h-9 bg-[#242429] flex items-center justify-center relative ${
+              isMinimal ? 'rounded-full' : 'w-8 h-8 rounded-md border border-[#2E2E34]'
+            }`}
+          >
             {userAvatarUrl && !avatarLoadFailed ? (
               <img
                 src={userAvatarUrl}
                 alt={userHandle}
                 onError={() => setAvatarLoadFailed(true)}
-                className="w-full h-full rounded-md object-cover"
+                className={`w-full h-full object-cover ${isMinimal ? 'rounded-full' : 'rounded-md'}`}
               />
             ) : (
               <User className="w-4 h-4 text-[#A1A1AA]" />
@@ -386,13 +418,17 @@ export function NavRail({
               className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#18181B] ${statusDotClass}`}
             />
           </div>
-          <span className="font-mono text-[10px] text-[#71717A] uppercase">ЮЗЕР:</span>
-          <span className="font-mono text-[10px] text-[#F4F4F5] font-medium truncate max-w-full">
-            {userHandle}
-          </span>
-          <span className={`font-mono text-[9px] uppercase leading-tight ${statusTextClass}`}>
-            [{userStatusId === 'playing' && userPlayingGame ? `ИГРА: ${userPlayingGame}` : userStatus}]
-          </span>
+          {!isMinimal && (
+            <>
+              <span className="font-mono text-[10px] text-[#71717A] uppercase">ЮЗЕР:</span>
+              <span className="font-mono text-[10px] text-[#F4F4F5] font-medium truncate max-w-full">
+                {userHandle}
+              </span>
+              <span className={`font-mono text-[9px] uppercase leading-tight ${statusTextClass}`}>
+                [{userStatusId === 'playing' && userPlayingGame ? `ИГРА: ${userPlayingGame}` : userStatus}]
+              </span>
+            </>
+          )}
         </button>
 
         {statusMenuOpen && (

@@ -69,6 +69,13 @@ export interface OverlayUpdatePayload {
   roomName: string;
   members: OverlayMemberItem[];
   config: OverlayConfigPayload;
+  uiStyle?: 'classic' | 'minimal';
+}
+
+export interface OverlayUpdatePayload {
+  roomName: string;
+  members: OverlayMemberItem[];
+  config: OverlayConfigPayload;
 }
 
 export type UpdaterStatusType =

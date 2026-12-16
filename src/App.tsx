@@ -789,6 +789,15 @@ export function App() {
   }, [currentUser?.id, handlePlayingGameChange]);
 
   // Global Always-On-Top Electron Game Overlay sync (runs across all tabs and hides strictly on disconnect)
+  const [overlayUiStyle, setOverlayUiStyle] = useState<'classic' | 'minimal'>(
+    () => getAppConfig().uiStyle,
+  );
+  useEffect(() => {
+    const sync = () => setOverlayUiStyle(getAppConfig().uiStyle);
+    window.addEventListener('squad:app-config-changed', sync);
+    return () => window.removeEventListener('squad:app-config-changed', sync);
+  }, []);
+
   useEffect(() => {
     const api = window.squadElectron;
     if (!api?.updateOverlay || !api?.hideOverlay) return;
@@ -806,6 +815,7 @@ export function App() {
 
     void api.updateOverlay({
       roomName: voice.activeVoiceRoomId.slice(0, 6).toUpperCase(),
+      uiStyle: overlayUiStyle,
       members: voice.participants.map((p) => ({
         userId: p.userId,
         handle: streamerMode ? '***' : p.handle,
@@ -823,7 +833,7 @@ export function App() {
         showEffects: cfg.overlayShowEffects,
       },
     });
-  }, [voice.isConnected, voice.activeVoiceRoomId, voice.participants, streamerMode]);
+  }, [voice.isConnected, voice.activeVoiceRoomId, voice.participants, streamerMode, overlayUiStyle]);
 
   const handleLobbyStatsChange = useCallback(
     (onlineCount: number, lobbyCapacity: number) => {

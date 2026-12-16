@@ -495,71 +495,116 @@ html.squad-style-minimal {
   --squad-accent-2: #6366F1;
   --squad-text: #F2F3F5;
   --squad-muted: #949BA4;
+  --squad-theme-bg: #0E0F13 !important;
+  --squad-theme-chrome: #111217 !important;
+  --squad-theme-card: #16171D !important;
+  --squad-theme-border: rgba(255, 255, 255, 0.07) !important;
+  --squad-theme-text: #F2F3F5 !important;
+  --squad-theme-accent: #5865F2 !important;
+  --squad-theme-accent2: #818CF8 !important;
 }
 
 html.squad-style-minimal body {
-  background-color: #0E0F13;
-  color: #F2F3F5;
-  font-family: var(--squad-font-family, 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif);
+  background-color: #0E0F13 !important;
+  color: #F2F3F5 !important;
+  font-family: var(--squad-font-family, 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif) !important;
 }
 
-html.squad-style-minimal .bg-\[\#141417\] {
+html.squad-style-minimal .bg-\[\#141417\],
+html.squad-style-minimal .bg-\[\#0B0C0F\] {
   background-color: #0E0F13 !important;
 }
 
 html.squad-style-minimal .bg-\[\#19191D\],
 html.squad-style-minimal .bg-\[\#1E1E22\],
-html.squad-style-minimal .bg-\[\#18181B\] {
+html.squad-style-minimal .bg-\[\#18181B\],
+html.squad-style-minimal .bg-\[\#1A1A1E\] {
   background-color: #16171D !important;
 }
 
-html.squad-style-minimal .bg-\[\#25252B\] {
+html.squad-style-minimal .bg-\[\#242429\],
+html.squad-style-minimal .bg-\[\#25252B\],
+html.squad-style-minimal .bg-\[\#27272A\] {
   background-color: #1E2028 !important;
 }
 
-html.squad-style-minimal .border-\[\#2E2E34\] {
+html.squad-style-minimal .border-\[\#2E2E34\],
+html.squad-style-minimal .border-\[\#3F3F46\] {
   border-color: rgba(255, 255, 255, 0.07) !important;
 }
 
-html.squad-style-minimal .text-\[\#84CC16\] {
+html.squad-style-minimal .text-\[\#84CC16\],
+html.squad-style-minimal .hover\:text-\[\#84CC16\]:hover {
   color: #818CF8 !important;
 }
 
-html.squad-style-minimal .bg-\[\#84CC16\] {
+html.squad-style-minimal .bg-\[\#84CC16\],
+html.squad-style-minimal .hover\:bg-\[\#84CC16\]:hover {
   background-color: #5865F2 !important;
   color: #FFFFFF !important;
 }
 
-html.squad-style-minimal .border-\[\#84CC16\] {
-  border-color: #818CF8 !important;
+html.squad-style-minimal .bg-\[\#84CC16\]\/15,
+html.squad-style-minimal .bg-\[\#84CC16\]\/10,
+html.squad-style-minimal .bg-\[\#84CC16\]\/20 {
+  background-color: rgba(88, 101, 242, 0.16) !important;
+}
+
+html.squad-style-minimal .border-\[\#84CC16\],
+html.squad-style-minimal .border-\[\#84CC16\]\/40,
+html.squad-style-minimal .border-\[\#84CC16\]\/50,
+html.squad-style-minimal .border-\[\#84CC16\]\/60,
+html.squad-style-minimal .hover\:border-\[\#84CC16\]:hover {
+  border-color: rgba(129, 140, 248, 0.55) !important;
 }
 
 html.squad-style-minimal .font-mono {
   font-family: var(--squad-font-family, 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif) !important;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.01em !important;
 }
 
 html.squad-style-minimal:not(.squad-square-ui) button,
 html.squad-style-minimal:not(.squad-square-ui) input,
 html.squad-style-minimal:not(.squad-square-ui) select,
 html.squad-style-minimal:not(.squad-square-ui) textarea {
-  border-radius: 10px;
+  border-radius: 10px !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) main .border,
+html.squad-style-minimal:not(.squad-square-ui) aside .border,
+html.squad-style-minimal:not(.squad-square-ui) nav .border {
+  border-radius: 12px;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) nav,
+html.squad-style-minimal:not(.squad-square-ui) header {
+  background-color: #111217 !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) footer {
+  background-color: #111217 !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
 }
 
 html.squad-style-minimal:not(.squad-square-ui) [data-squad-chat-msg="true"] {
   border-color: transparent !important;
   background-color: transparent !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
   padding-top: 6px;
   padding-bottom: 6px;
   transition: background-color 0.14s ease;
 }
 
 html.squad-style-minimal:not(.squad-square-ui) [data-squad-chat-msg="true"]:hover {
-  background-color: rgba(255, 255, 255, 0.03) !important;
+  background-color: rgba(255, 255, 255, 0.035) !important;
 }
 
-html.squad-style-minimal:not(.squad-square-ui) [data-squad-avatar="true"] {
+html.squad-style-minimal:not(.squad-square-ui) [data-squad-avatar="true"],
+html.squad-style-minimal:not(.squad-square-ui) img[alt*="avatar" i],
+html.squad-style-minimal:not(.squad-square-ui) img[alt*="аватар" i] {
   border-radius: 9999px !important;
 }
+
 

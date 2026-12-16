@@ -35,9 +35,16 @@ export function Titlebar({
   const [titlebarGradient, setTitlebarGradient] = useState<boolean>(
     () => getAppConfig().titlebarGradient,
   );
+  const [uiStyle, setUiStyle] = useState<'classic' | 'minimal'>(
+    () => getAppConfig().uiStyle,
+  );
 
   useEffect(() => {
-    const sync = () => setTitlebarGradient(getAppConfig().titlebarGradient);
+    const sync = () => {
+      const cfg = getAppConfig();
+      setTitlebarGradient(cfg.titlebarGradient);
+      setUiStyle(cfg.uiStyle);
+    };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
   }, []);
@@ -99,29 +106,53 @@ export function Titlebar({
       }`}
     >
       <div className="flex items-center gap-2 lg:gap-3 min-w-0">
-        <div className="hidden sm:flex items-center gap-1.5 app-no-drag shrink-0">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />
-          <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />
-          <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />
-        </div>
-        <div className="font-mono text-xs tracking-wider flex items-center gap-2 min-w-0 truncate">
-          <span className="text-[#F4F4F5] font-semibold shrink-0">SQUAD_NET</span>
-          <span className="text-[#71717A] shrink-0">//</span>
-          <span className="text-[#71717A] truncate">[ЗАЩИЩЁННЫЙ_УЗЕЛ]</span>
-        </div>
+        {uiStyle === 'minimal' ? (
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src="./icon-minimal.png"
+              alt="SQUAD"
+              className="h-5 w-5 rounded-md object-cover shrink-0"
+            />
+            <span className="text-xs font-bold tracking-wide text-[#F2F3F5] shrink-0">
+              SQUAD
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="hidden sm:flex items-center gap-1.5 app-no-drag shrink-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#2E2E34] border border-[#3F3F46]" />
+            </div>
+            <div className="font-mono text-xs tracking-wider flex items-center gap-2 min-w-0 truncate">
+              <span className="text-[#F4F4F5] font-semibold shrink-0">SQUAD_NET</span>
+              <span className="text-[#71717A] shrink-0">//</span>
+              <span className="text-[#71717A] truncate">[ЗАЩИЩЁННЫЙ_УЗЕЛ]</span>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="flex items-center gap-2 lg:gap-4 shrink-0">
-        <div className="hidden md:flex items-center gap-2 lg:gap-3 font-mono text-[11px] text-[#A1A1AA]">
-          <span className="flex items-center gap-1.5 text-[#F4F4F5]">
-            <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
-            {onlineStatus}
-          </span>
-          <span className="hidden lg:inline text-[#2E2E34]">•</span>
-          <span className="hidden lg:inline">ПИНГ: 18мс</span>
-          <span className="text-[#2E2E34]">•</span>
-          <span>ЛОББИ: {onlineCount}/{lobbyCapacity}</span>
-        </div>
+        {uiStyle === 'minimal' ? (
+          <div className="hidden md:flex items-center gap-2 text-[11px] text-[#949BA4]">
+            <span className="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-[#F2F3F5]">
+              <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
+              {onlineStatus}
+            </span>
+          </div>
+        ) : (
+          <div className="hidden md:flex items-center gap-2 lg:gap-3 font-mono text-[11px] text-[#A1A1AA]">
+            <span className="flex items-center gap-1.5 text-[#F4F4F5]">
+              <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
+              {onlineStatus}
+            </span>
+            <span className="hidden lg:inline text-[#2E2E34]">•</span>
+            <span className="hidden lg:inline">ПИНГ: 18мс</span>
+            <span className="text-[#2E2E34]">•</span>
+            <span>ЛОББИ: {onlineCount}/{lobbyCapacity}</span>
+          </div>
+        )}
 
         <div className="flex items-center gap-1 app-no-drag">
           {updaterLabel && (
@@ -171,7 +202,7 @@ export function Titlebar({
               ) : (
                 <Eye className="h-3 w-3" />
               )}
-              [ СТРИМ ]
+              {uiStyle === 'minimal' ? 'Стрим' : '[ СТРИМ ]'}
             </button>
           )}
           <div ref={notifRef} className="relative mr-1">
@@ -191,7 +222,9 @@ export function Titlebar({
               }`}
             >
               <Bell className="h-3 w-3" />
-              <span className="hidden md:inline">УВЕДОМЛЕНИЯ</span>
+              <span className="hidden md:inline">
+                {uiStyle === 'minimal' ? 'Уведомления' : 'УВЕДОМЛЕНИЯ'}
+              </span>
               {pendingFriendRequests.length > 0 && (
                 <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-sm bg-[#FB923C] px-1 font-mono text-[9px] font-bold text-[#141417]">
                   {pendingFriendRequests.length}

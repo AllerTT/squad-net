@@ -73,6 +73,9 @@ export function PlayerBar({
   const [enableResizeLayout, setEnableResizeLayout] = useState<boolean>(
     () => getAppConfig().enableResizeLayout,
   );
+  const [uiStyle, setUiStyle] = useState<'classic' | 'minimal'>(
+    () => getAppConfig().uiStyle,
+  );
   const peaksRef = useRef<number[]>(Array.from({ length: BAR_COUNT }, () => 0));
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function PlayerBar({
       setPlayerHeight(cfg.playerHeight);
       setEnableDragLayout(cfg.enableDragLayout);
       setEnableResizeLayout(cfg.enableResizeLayout);
+      setUiStyle(cfg.uiStyle);
     };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
@@ -407,7 +411,9 @@ export function PlayerBar({
                 }
               : undefined
           }
-          className="w-12 h-12 shrink-0 rounded bg-[#242429] border border-[#2E2E34] overflow-hidden flex items-center justify-center transition-transform duration-75"
+          className={`w-12 h-12 shrink-0 bg-[#242429] border border-[#2E2E34] overflow-hidden flex items-center justify-center transition-transform duration-75 ${
+            uiStyle === 'minimal' ? 'rounded-xl' : 'rounded'
+          }`}
         >
           {track?.cover_url ? (
             <img
@@ -421,22 +427,30 @@ export function PlayerBar({
         </div>
         <div className="min-w-0 flex flex-col gap-0.5">
           <div className="font-mono text-xs font-semibold text-[#F4F4F5] truncate">
-            {track ? `ТРЕК: ${track.title}` : 'НЕТ АКТИВНОГО ТРЕКА'}
+            {uiStyle === 'minimal'
+              ? track
+                ? track.title
+                : 'Нет трека'
+              : track
+                ? `ТРЕК: ${track.title}`
+                : 'НЕТ АКТИВНОГО ТРЕКА'}
           </div>
           <div className="font-mono text-[11px] text-[#A1A1AA] truncate">
             {track ? track.artist : 'Выберите трек из медиатеки'}
           </div>
-          <div>
-            <span
-              className={`inline-block font-mono text-[9px] px-1.5 py-0.5 rounded border ${
-                isPlaying
-                  ? 'bg-[#84CC16]/15 text-[#84CC16] border-[#84CC16]/40'
-                  : 'bg-[#242429] text-[#71717A] border-[#2E2E34]'
-              }`}
-            >
-              {isPlaying ? '[ СЕЙЧАС_ИГРАЕТ ]' : '[ ПАУЗА ]'}
-            </span>
-          </div>
+          {uiStyle !== 'minimal' && (
+            <div>
+              <span
+                className={`inline-block font-mono text-[9px] px-1.5 py-0.5 rounded border ${
+                  isPlaying
+                    ? 'bg-[#84CC16]/15 text-[#84CC16] border-[#84CC16]/40'
+                    : 'bg-[#242429] text-[#71717A] border-[#2E2E34]'
+                }`}
+              >
+                {isPlaying ? '[ СЕЙЧАС_ИГРАЕТ ]' : '[ ПАУЗА ]'}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -456,7 +470,11 @@ export function PlayerBar({
           onClick={onTogglePlay}
           disabled={!track}
           aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
-          className="w-9 h-9 rounded bg-[#84CC16] text-[#141417] flex items-center justify-center hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100 transition-all shadow-[0_0_12px_rgba(132,204,22,0.3)]"
+          className={
+            uiStyle === 'minimal'
+              ? 'w-9 h-9 rounded-full bg-white text-[#0E0F13] flex items-center justify-center hover:scale-105 disabled:opacity-40 transition-all shadow-md'
+              : 'w-9 h-9 rounded bg-[#84CC16] text-[#141417] flex items-center justify-center hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100 transition-all shadow-[0_0_12px_rgba(132,204,22,0.3)]'
+          }
         >
           {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
         </button>
@@ -600,7 +618,7 @@ export function PlayerBar({
           className="h-8 lg:h-9 px-2 lg:px-3 rounded bg-[#242429] border border-[#2E2E34] hover:border-[#84CC16] hover:text-[#84CC16] disabled:opacity-40 font-mono text-[10px] lg:text-[11px] font-medium text-[#F4F4F5] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
         >
           <BookmarkPlus className="w-3.5 h-3.5" />
-          <span>[ СОХРАНИТЬ К СЕБЕ ]</span>
+          <span>{uiStyle === 'minimal' ? 'Сохранить' : '[ СОХРАНИТЬ К СЕБЕ ]'}</span>
         </button>
       </div>
     </footer>

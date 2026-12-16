@@ -356,9 +356,11 @@ export function SettingsView({
           <div>
             <div className="mb-3 flex items-center justify-between border-b border-[#2E2E34] px-2 pb-2">
               <span className="font-mono text-xs font-semibold tracking-wider text-[#F4F4F5]">
-                [ НАСТРОЙКИ ]
+                {soundConfig.uiStyle === 'minimal' ? 'Настройки' : '[ НАСТРОЙКИ ]'}
               </span>
-              <span className="font-mono text-[11px] text-[#71717A]">[05]</span>
+              {soundConfig.uiStyle !== 'minimal' && (
+                <span className="font-mono text-[11px] text-[#71717A]">[05]</span>
+              )}
             </div>
 
             <nav className="space-y-1">
@@ -396,7 +398,13 @@ export function SettingsView({
               onClick={() => void handleCheckUpdates()}
               className="flex w-full items-center justify-center gap-2 border border-[#84CC16]/50 bg-[#84CC16]/10 px-3 py-2 font-mono text-xs font-bold text-[#84CC16] transition-colors hover:bg-[#84CC16] hover:text-[#141417] disabled:opacity-50"
             >
-              {checkingUpdates ? '[ ПРОВЕРКА... ]' : '[ ПРОВЕРИТЬ ОБНОВЛЕНИЯ ]'}
+              {checkingUpdates
+                ? soundConfig.uiStyle === 'minimal'
+                  ? 'Проверка...'
+                  : '[ ПРОВЕРКА... ]'
+                : soundConfig.uiStyle === 'minimal'
+                  ? 'Проверить обновления'
+                  : '[ ПРОВЕРИТЬ ОБНОВЛЕНИЯ ]'}
             </button>
             {updateCheckText && (
               <div className="border border-[#2E2E34] bg-[#141417] px-2.5 py-1.5 font-mono text-[10px] text-[#A1A1AA]">
@@ -424,7 +432,7 @@ export function SettingsView({
               className="flex w-full items-center justify-center gap-2 border border-red-500/40 bg-red-500/10 px-3 py-2 font-mono text-xs text-red-400 transition-colors hover:bg-red-500/20"
             >
             <LogOut className="h-3.5 w-3.5" />
-            [ ВЫЙТИ ИЗ АККАУНТА ]
+            {soundConfig.uiStyle === 'minimal' ? 'Выйти из аккаунта' : '[ ВЫЙТИ ИЗ АККАУНТА ]'}
           </button>
           </div>
         </aside>
