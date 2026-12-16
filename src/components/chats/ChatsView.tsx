@@ -38,6 +38,8 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -195,6 +197,7 @@ export function ChatsView({
   >([]);
   const [isVoiceMoreOpen, setIsVoiceMoreOpen] = useState(false);
   const [isVoiceLogsOpen, setIsVoiceLogsOpen] = useState(false);
+  const [mutedScreenPeers, setMutedScreenPeers] = useState<Record<string, boolean>>({});
   const [chatSidebarWidth, setChatSidebarWidth] = useState<number>(
     () => getAppConfig().chatSidebarWidth,
   );
@@ -2672,24 +2675,51 @@ export function ChatsView({
                 const peerName = streamerMode
                   ? '***'
                   : peer?.displayName || (peer?.handle ? `@${peer.handle}` : 'Экран');
+                const isScreenMuted = Boolean(mutedScreenPeers[peerId]);
                 return (
                   <div key={peerId} className="mt-2 border border-[#2E2E34] bg-[#141417] p-2">
                     <div className="mb-1 flex items-center justify-between text-[10px] text-[#84CC16]">
                       <span>СТРИМ: {peerName}</span>
-                      <button
-                        type="button"
-                        onClick={() => openScreenPopoutWindow(stream, `Стрим: ${peerName}`)}
-                        className="border border-[#2E2E34] bg-[#242429] px-2 py-0.5 text-[#F4F4F5] hover:border-[#84CC16]"
-                      >
-                        [ В ОТДЕЛЬНОМ ОКНЕ ]
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMutedScreenPeers((prev) => ({
+                              ...prev,
+                              [peerId]: !prev[peerId],
+                            }))
+                          }
+                          title={isScreenMuted ? 'Включить звук демки' : 'Выключить звук демки'}
+                          className={`flex items-center gap-1 border px-2 py-0.5 ${
+                            isScreenMuted
+                              ? 'border-red-500/60 bg-red-500/15 text-red-400'
+                              : 'border-[#2E2E34] bg-[#242429] text-[#F4F4F5] hover:border-[#84CC16]'
+                          }`}
+                        >
+                          {isScreenMuted ? (
+                            <VolumeX className="h-3 w-3" />
+                          ) : (
+                            <Volume2 className="h-3 w-3" />
+                          )}
+                          {isScreenMuted ? '[ ЗВУК ВЫКЛ ]' : '[ ЗВУК ]'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openScreenPopoutWindow(stream, `Стрим: ${peerName}`)}
+                          className="border border-[#2E2E34] bg-[#242429] px-2 py-0.5 text-[#F4F4F5] hover:border-[#84CC16]"
+                        >
+                          [ В ОТДЕЛЬНОМ ОКНЕ ]
+                        </button>
+                      </div>
                     </div>
                     <video
                       autoPlay
                       playsInline
+                      muted={isScreenMuted}
                       ref={(el) => {
-                        if (el && el.srcObject !== stream) {
-                          el.srcObject = stream;
+                        if (el) {
+                          if (el.srcObject !== stream) el.srcObject = stream;
+                          el.muted = isScreenMuted;
                         }
                       }}
                       className="max-h-56 w-full bg-black object-contain"
@@ -2760,6 +2790,7 @@ export function ChatsView({
                 const peerName = streamerMode
                   ? '***'
                   : peer?.displayName || (peer?.handle ? peer.handle : 'Экран');
+                const isScreenMuted = Boolean(mutedScreenPeers[peerId]);
                 return (
                   <div
                     key={peerId}
@@ -2772,20 +2803,46 @@ export function ChatsView({
                         </span>
                         {peerName}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => openScreenPopoutWindow(stream, `Стрим: ${peerName}`)}
-                        className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-white/20"
-                      >
-                        В отдельном окне
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMutedScreenPeers((prev) => ({
+                              ...prev,
+                              [peerId]: !prev[peerId],
+                            }))
+                          }
+                          title={isScreenMuted ? 'Включить звук демки' : 'Выключить звук демки'}
+                          className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium ${
+                            isScreenMuted
+                              ? 'bg-[#DA373C]/20 text-[#F23F43]'
+                              : 'bg-white/10 text-white hover:bg-white/20'
+                          }`}
+                        >
+                          {isScreenMuted ? (
+                            <VolumeX className="h-3 w-3" />
+                          ) : (
+                            <Volume2 className="h-3 w-3" />
+                          )}
+                          {isScreenMuted ? 'Без звука' : 'Звук'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openScreenPopoutWindow(stream, `Стрим: ${peerName}`)}
+                          className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-white/20"
+                        >
+                          В отдельном окне
+                        </button>
+                      </div>
                     </div>
                     <video
                       autoPlay
                       playsInline
+                      muted={isScreenMuted}
                       ref={(el) => {
-                        if (el && el.srcObject !== stream) {
-                          el.srcObject = stream;
+                        if (el) {
+                          if (el.srcObject !== stream) el.srcObject = stream;
+                          el.muted = isScreenMuted;
                         }
                       }}
                       className="max-h-64 w-full bg-black object-contain"

@@ -49,6 +49,31 @@ export interface UseVoiceChannelParams {
   avatarUrl?: string | null;
 }
 
+function enhanceOpusSdp(sdp?: string): string | undefined {
+  if (!sdp) return sdp;
+  const opusMatch = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
+  if (!opusMatch) return sdp;
+  const pt = opusMatch[1];
+  const fmtpRegex = new RegExp(`a=fmtp:${pt}\\s+([^\\r\\n]+)`, 'i');
+  if (fmtpRegex.test(sdp)) {
+    return sdp.replace(fmtpRegex, (_m, params: string) => {
+      const additions = [
+        params.includes('stereo=') ? '' : 'stereo=1',
+        params.includes('sprop-stereo=') ? '' : 'sprop-stereo=1',
+        params.includes('maxaveragebitrate=') ? '' : 'maxaveragebitrate=192000',
+        params.includes('usedtx=') ? '' : 'usedtx=0',
+      ]
+        .filter(Boolean)
+        .join(';');
+      return `a=fmtp:${pt} ${additions ? `${params};${additions}` : params}`;
+    });
+  }
+  return sdp.replace(
+    new RegExp(`(a=rtpmap:${pt}\\s+opus\\/48000\\/2\\r?\\n)`, 'i'),
+    `$1a=fmtp:${pt} minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1;maxaveragebitrate=192000;usedtx=0\r\n`,
+  );
+}
+
 export interface UseVoiceChannelResult {
   participants: VoiceParticipant[];
   previewParticipants: VoiceParticipant[];
@@ -168,6 +193,7 @@ export function useVoiceChannel({
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localAudioStreamRef = useRef<MediaStream | null>(null);
   const localScreenStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamIdsRef = useRef<Map<string, string>>(new Map());
   const screenSendersRef = useRef<Map<string, RTCRtpSender[]>>(new Map());
   const audioContextRef = useRef<AudioContext | null>(null);
   const speakingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -354,16 +380,30 @@ export function useVoiceChannel({
       pc.ontrack = (event) => {
         appendVoiceLog(`RTC ontrack(${peerId.slice(0, 6)}): ${event.track.kind}`);
         const stream = event.streams[0] ?? new MediaStream([event.track]);
-        if (event.track.kind === 'audio') {
-          setRemoteAudioStreams((prev) => ({ ...prev, [peerId]: stream }));
-        } else if (event.track.kind === 'video') {
+        if (event.track.kind === 'video') {
+          screenStreamIdsRef.current.set(peerId, stream.id);
           setRemoteScreenStreams((prev) => ({ ...prev, [peerId]: stream }));
+          setRemoteAudioStreams((prev) => {
+            if (prev[peerId]?.id !== stream.id) return prev;
+            const next = { ...prev };
+            delete next[peerId];
+            return next;
+          });
           event.track.onended = () => removeRemoteScreen(peerId);
           stream.onremovetrack = (removeEvent) => {
             if (removeEvent.track.kind === 'video') {
               removeRemoteScreen(peerId);
             }
           };
+        } else if (event.track.kind === 'audio') {
+          const isScreenAudio =
+            stream.getVideoTracks().length > 0 ||
+            screenStreamIdsRef.current.get(peerId) === stream.id;
+          if (isScreenAudio) {
+            setRemoteScreenStreams((prev) => ({ ...prev, [peerId]: stream }));
+          } else {
+            setRemoteAudioStreams((prev) => ({ ...prev, [peerId]: stream }));
+          }
         }
       };
 
@@ -407,7 +447,11 @@ export function useVoiceChannel({
       const channel = channelRef.current;
       if (!channel) return;
       try {
-        const offer = await pc.createOffer();
+        const rawOffer = await pc.createOffer();
+        const offer: RTCSessionDescriptionInit = {
+          type: rawOffer.type,
+          sdp: enhanceOpusSdp(rawOffer.sdp),
+        };
         await pc.setLocalDescription(offer);
         await channel.send({
           type: 'broadcast',
@@ -754,7 +798,11 @@ export function useVoiceChannel({
           }
           await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
           await flushPendingIce(data.fromUserId, pc);
-          const answer = await pc.createAnswer();
+          const rawAnswer = await pc.createAnswer();
+          const answer: RTCSessionDescriptionInit = {
+            type: rawAnswer.type,
+            sdp: enhanceOpusSdp(rawAnswer.sdp),
+          };
           await pc.setLocalDescription(answer);
           await channel.send({
             type: 'broadcast',
@@ -1093,13 +1141,19 @@ export function useVoiceChannel({
                 : { width: 1280, height: 720 };
           try {
             screenStream = await navigator.mediaDevices.getDisplayMedia({
-              video: {
-                width: { ideal: dims.width, max: dims.width },
-                height: { ideal: dims.height, max: dims.height },
-                frameRate: { ideal: fps, max: fps },
-              },
+              video: true,
               audio: true,
             });
+            const vTrack = screenStream.getVideoTracks()[0];
+            if (vTrack) {
+              void vTrack
+                .applyConstraints({
+                  width: { ideal: dims.width, max: dims.width },
+                  height: { ideal: dims.height, max: dims.height },
+                  frameRate: { ideal: fps, max: fps },
+                })
+                .catch(() => {});
+            }
           } catch {
             // Fallback to getUserMedia if getDisplayMedia fails
             screenStream = sourceId
@@ -1135,6 +1189,21 @@ export function useVoiceChannel({
       setLocalScreenStream(screenStream);
       setIsScreenSharing(true);
       presenceFlagsRef.current.isScreenSharing = true;
+
+      for (const track of screenStream.getAudioTracks()) {
+        if ('contentHint' in track) {
+          track.contentHint = 'music';
+        }
+        void track
+          .applyConstraints({
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: 2,
+            sampleRate: 48000,
+          })
+          .catch(() => {});
+      }
 
       for (const track of screenStream.getVideoTracks()) {
         track.onended = () => stopScreenShare();
