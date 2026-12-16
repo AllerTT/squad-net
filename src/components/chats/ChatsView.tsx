@@ -2564,6 +2564,34 @@ export function ChatsView({
           !isVoiceStageCollapsed &&
           (uiStyle !== 'minimal' ? (
             <div className="relative border-b border-[#84CC16]/40 bg-[#18181B] px-4 py-4 font-mono">
+              <div className="mb-1 flex items-center justify-between text-[10px]">
+                <span className="text-[#71717A]">[ ГОЛОСОВОЙ КАНАЛ ]</span>
+                <div className="flex items-center gap-2">
+                  {voice.voicePingMs !== null && voice.voicePingMs !== undefined && (
+                    <span
+                      className={`border px-1.5 py-0.5 font-bold ${
+                        voice.voicePingMs <= 60
+                          ? 'border-[#84CC16]/50 text-[#84CC16]'
+                          : voice.voicePingMs <= 140
+                            ? 'border-[#FB923C]/50 text-[#FB923C]'
+                            : 'border-red-500/50 text-red-400'
+                      }`}
+                    >
+                      ПИНГ: {voice.voicePingMs} мс ({voice.voiceConnectionType === 'relay' ? 'TURN' : 'P2P'})
+                    </span>
+                  )}
+                  {(voice.voiceConnectionType === 'relay' || (voice.voicePingMs ?? 0) > 120) && (
+                    <button
+                      type="button"
+                      onClick={() => voice.optimizeVoiceLatency?.()}
+                      title="Пересобрать прямое P2P-соединение и уменьшить буфер задержки"
+                      className="border border-[#FB923C]/60 bg-[#FB923C]/10 px-1.5 py-0.5 font-bold text-[#FB923C] hover:bg-[#FB923C] hover:text-[#141417]"
+                    >
+                      [ УМЕНЬШИТЬ ПИНГ ]
+                    </button>
+                  )}
+                </div>
+              </div>
               {voice.voiceError && (
                 <div className="mb-2 text-center text-xs text-red-400">
                   {voice.voiceError}
@@ -2899,6 +2927,31 @@ export function ChatsView({
             </div>
           ) : (
             <div className="relative border-b border-white/10 bg-[#0B0C0F] px-4 py-4">
+              <div className="mb-1 flex items-center justify-end gap-2 text-[11px]">
+                {voice.voicePingMs !== null && voice.voicePingMs !== undefined && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-medium ${
+                      voice.voicePingMs <= 60
+                        ? 'bg-[#23A55A]/15 text-[#23A55A]'
+                        : voice.voicePingMs <= 140
+                          ? 'bg-[#F0B232]/15 text-[#F0B232]'
+                          : 'bg-[#DA373C]/15 text-[#F23F43]'
+                    }`}
+                  >
+                    {voice.voicePingMs} мс • {voice.voiceConnectionType === 'relay' ? 'TURN' : 'P2P'}
+                  </span>
+                )}
+                {(voice.voiceConnectionType === 'relay' || (voice.voicePingMs ?? 0) > 120) && (
+                  <button
+                    type="button"
+                    onClick={() => voice.optimizeVoiceLatency?.()}
+                    title="Пересобрать прямое P2P-соединение и уменьшить буфер задержки"
+                    className="rounded-full bg-[#F0B232]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#F0B232] hover:bg-[#F0B232]/30"
+                  >
+                    Уменьшить пинг
+                  </button>
+                )}
+              </div>
               {voice.voiceError && (
                 <div className="mb-2 text-center text-xs text-red-400">
                   {voice.voiceError}

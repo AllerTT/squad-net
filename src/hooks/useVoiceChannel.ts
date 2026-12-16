@@ -93,6 +93,9 @@ export interface UseVoiceChannelResult {
   callStatusNotice: string | null;
   voiceLogs?: string[];
   clearVoiceLogs?: () => void;
+  voicePingMs?: number | null;
+  voiceConnectionType?: 'direct' | 'relay' | null;
+  optimizeVoiceLatency?: () => void;
   incomingVoiceInvite: VoiceInvitePayload | null;
   outgoingRings: OutgoingRingTarget[];
   peerVolumes: Record<string, number>;
@@ -167,6 +170,8 @@ export function useVoiceChannel({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [callStatusNotice, setCallStatusNotice] = useState<string | null>(null);
   const [voiceLogs, setVoiceLogs] = useState<string[]>([]);
+  const [voicePingMs, setVoicePingMs] = useState<number | null>(null);
+  const [voiceConnectionType, setVoiceConnectionType] = useState<'direct' | 'relay' | null>(null);
 
   const appendVoiceLog = useCallback((msg: string) => {
     const now = new Date();
@@ -393,6 +398,16 @@ export function useVoiceChannel({
 
       pc.ontrack = (event) => {
         const stream = event.streams[0] ?? new MediaStream([event.track]);
+        const receiverWithHint = event.receiver as RTCRtpReceiver & {
+          playoutDelayHint?: number;
+        };
+        if (typeof receiverWithHint?.playoutDelayHint === 'number' || 'playoutDelayHint' in (receiverWithHint ?? {})) {
+          try {
+            receiverWithHint.playoutDelayHint = 0.02;
+          } catch {
+            // Ignore unsupported playoutDelayHint
+          }
+        }
         appendVoiceLog(
           `RTC ontrack(${peerId.slice(0, 6)}): ${event.track.kind} stream=${stream.id.slice(0, 6)} v=${stream.getVideoTracks().length} a=${stream.getAudioTracks().length}`,
         );
@@ -1202,13 +1217,7 @@ export function useVoiceChannel({
           try {
             screenStream = await navigator.mediaDevices.getDisplayMedia({
               video: true,
-              audio: {
-                echoCancellation: false,
-                noiseSuppression: false,
-                autoGainControl: false,
-                channelCount: 2,
-                sampleRate: 48000,
-              } as MediaTrackConstraints,
+              audio: true,
             });
             const vTrack = screenStream.getVideoTracks()[0];
             if (vTrack) {
@@ -1272,8 +1281,6 @@ export function useVoiceChannel({
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
-            channelCount: 2,
-            sampleRate: 48000,
           })
           .catch(() => {});
       }
@@ -1369,6 +1376,106 @@ export function useVoiceChannel({
     };
   }, []);
 
+  useEffect(() => {
+    if (!isConnected) {
+      setVoicePingMs(null);
+      setVoiceConnectionType(null);
+      return;
+    }
+    let cancelled = false;
+    const pollStats = async () => {
+      if (cancelled || peersRef.current.size === 0) {
+        if (!cancelled) {
+          setVoicePingMs(null);
+          setVoiceConnectionType(null);
+        }
+        return;
+      }
+      let maxRttMs: number | null = null;
+      let connType: 'direct' | 'relay' | null = null;
+      for (const pc of peersRef.current.values()) {
+        try {
+          const stats = await pc.getStats();
+          let activePairId: string | null = null;
+          stats.forEach((report) => {
+            if (
+              report.type === 'transport' &&
+              'selectedCandidatePairId' in report &&
+              typeof report.selectedCandidatePairId === 'string'
+            ) {
+              activePairId = report.selectedCandidatePairId;
+            }
+          });
+          stats.forEach((report) => {
+            if (report.type === 'candidate-pair') {
+              const pair = report as RTCStats & {
+                id?: string;
+                state?: string;
+                nominated?: boolean;
+                currentRoundTripTime?: number;
+                remoteCandidateId?: string;
+                localCandidateId?: string;
+              };
+              const isSelected = activePairId
+                ? pair.id === activePairId
+                : pair.nominated || pair.state === 'succeeded';
+              if (isSelected && typeof pair.currentRoundTripTime === 'number') {
+                const rttMs = Math.round(pair.currentRoundTripTime * 1000);
+                maxRttMs = maxRttMs === null ? rttMs : Math.max(maxRttMs, rttMs);
+                const remoteCand = pair.remoteCandidateId
+                  ? (stats.get(pair.remoteCandidateId) as { candidateType?: string } | undefined)
+                  : undefined;
+                const localCand = pair.localCandidateId
+                  ? (stats.get(pair.localCandidateId) as { candidateType?: string } | undefined)
+                  : undefined;
+                const isRelay =
+                  remoteCand?.candidateType === 'relay' ||
+                  localCand?.candidateType === 'relay';
+                connType = isRelay ? 'relay' : (connType ?? 'direct');
+              }
+            }
+          });
+        } catch {
+          // Ignore getStats error
+        }
+      }
+      if (!cancelled) {
+        setVoicePingMs(maxRttMs);
+        setVoiceConnectionType(connType);
+      }
+    };
+    void pollStats();
+    const timer = setInterval(() => void pollStats(), 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isConnected, participants.length]);
+
+  const optimizeVoiceLatency = useCallback(() => {
+    for (const [peerId, pc] of peersRef.current.entries()) {
+      for (const receiver of pc.getReceivers()) {
+        const r = receiver as RTCRtpReceiver & { playoutDelayHint?: number };
+        if ('playoutDelayHint' in r) {
+          try {
+            r.playoutDelayHint = 0.02;
+          } catch {
+            // Ignore
+          }
+        }
+      }
+      try {
+        pc.restartIce?.();
+        if (pc.signalingState === 'stable') {
+          void sendOfferToPeer(peerId, pc);
+        }
+        appendVoiceLog(`optimizeVoiceLatency -> restartIce(${peerId.slice(0, 6)})`);
+      } catch {
+        // Ignore
+      }
+    }
+  }, [appendVoiceLog, sendOfferToPeer]);
+
   return {
     participants,
     previewParticipants,
@@ -1387,6 +1494,9 @@ export function useVoiceChannel({
     callStatusNotice,
     voiceLogs,
     clearVoiceLogs,
+    voicePingMs,
+    voiceConnectionType,
+    optimizeVoiceLatency,
     incomingVoiceInvite,
     outgoingRings,
     peerVolumes,
