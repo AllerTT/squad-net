@@ -1233,12 +1233,24 @@ export function useVoiceChannel({
             appendVoiceLog(
               `getDisplayMedia fallback: ${dispErr instanceof Error ? dispErr.message : 'err'}`,
             );
-            // Fallback to getUserMedia if getDisplayMedia fails
-            screenStream = sourceId
-              ? await navigator.mediaDevices.getUserMedia(
+            // Try legacy desktopCapturer with audio=true before falling back to video-only
+            if (sourceId) {
+              try {
+                screenStream = await navigator.mediaDevices.getUserMedia(
+                  buildScreenConstraints(sourceId, resolution, fps, true),
+                );
+                appendVoiceLog('getUserMedia(audio=true) fallback OK');
+              } catch (gumErr) {
+                appendVoiceLog(
+                  `getUserMedia(audio=true) failed: ${gumErr instanceof Error ? gumErr.message : 'err'}`,
+                );
+                screenStream = await navigator.mediaDevices.getUserMedia(
                   buildScreenConstraints(sourceId, resolution, fps, false),
-                )
-              : await navigator.mediaDevices.getDisplayMedia(constraints);
+                );
+              }
+            } else {
+              screenStream = await navigator.mediaDevices.getDisplayMedia(constraints);
+            }
           }
         } else if (sourceId) {
           try {
