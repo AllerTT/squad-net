@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { getAppConfig } from '../lib/appConfig';
 import { supabase } from '../lib/supabase';
 import {
   CALL_RING_TIMEOUT_MS,
@@ -192,6 +193,9 @@ export function useVoiceChannel({
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localAudioStreamRef = useRef<MediaStream | null>(null);
+  const rawMicStreamRef = useRef<MediaStream | null>(null);
+  const micGainNodeRef = useRef<GainNode | null>(null);
+  const micGainContextRef = useRef<AudioContext | null>(null);
   const localScreenStreamRef = useRef<MediaStream | null>(null);
   const screenStreamIdsRef = useRef<Map<string, string>>(new Map());
   const screenSendersRef = useRef<Map<string, RTCRtpSender[]>>(new Map());
@@ -201,6 +205,16 @@ export function useVoiceChannel({
 
   const outgoingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const outgoingRingsRef = useRef<OutgoingRingTarget[]>([]);
+
+  useEffect(() => {
+    const syncGain = () => {
+      if (micGainNodeRef.current) {
+        micGainNodeRef.current.gain.value = getAppConfig().voiceInputGain ?? 1.0;
+      }
+    };
+    window.addEventListener('squad:app-config-changed', syncGain);
+    return () => window.removeEventListener('squad:app-config-changed', syncGain);
+  }, []);
 
   const presenceFlagsRef = useRef({
     isMuted: false,
@@ -378,8 +392,10 @@ export function useVoiceChannel({
       };
 
       pc.ontrack = (event) => {
-        appendVoiceLog(`RTC ontrack(${peerId.slice(0, 6)}): ${event.track.kind}`);
         const stream = event.streams[0] ?? new MediaStream([event.track]);
+        appendVoiceLog(
+          `RTC ontrack(${peerId.slice(0, 6)}): ${event.track.kind} stream=${stream.id.slice(0, 6)} v=${stream.getVideoTracks().length} a=${stream.getAudioTracks().length}`,
+        );
         if (event.track.kind === 'video') {
           screenStreamIdsRef.current.set(peerId, stream.id);
           setRemoteScreenStreams((prev) => ({ ...prev, [peerId]: stream }));
@@ -552,6 +568,17 @@ export function useVoiceChannel({
       }
       localScreenStreamRef.current = null;
     }
+    if (rawMicStreamRef.current) {
+      for (const track of rawMicStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      rawMicStreamRef.current = null;
+    }
+    micGainNodeRef.current = null;
+    if (micGainContextRef.current) {
+      void micGainContextRef.current.close().catch(() => {});
+      micGainContextRef.current = null;
+    }
     setLocalScreenStream(null);
     setIsScreenSharing(false);
     presenceFlagsRef.current.isScreenSharing = false;
@@ -585,6 +612,17 @@ export function useVoiceChannel({
         track.stop();
       }
       localScreenStreamRef.current = null;
+    }
+    if (rawMicStreamRef.current) {
+      for (const track of rawMicStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      rawMicStreamRef.current = null;
+    }
+    micGainNodeRef.current = null;
+    if (micGainContextRef.current) {
+      void micGainContextRef.current.close().catch(() => {});
+      micGainContextRef.current = null;
     }
 
     if (localAudioStreamRef.current) {
@@ -734,8 +772,30 @@ export function useVoiceChannel({
         return;
       }
 
-      localAudioStreamRef.current = audioStream;
-      startSpeakingDetector(audioStream);
+      rawMicStreamRef.current = audioStream;
+      let outgoingAudioStream = audioStream;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaStreamSource(audioStream);
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = getAppConfig().voiceInputGain ?? 1.0;
+          const dest = ctx.createMediaStreamDestination();
+          source.connect(gainNode);
+          gainNode.connect(dest);
+          micGainContextRef.current = ctx;
+          micGainNodeRef.current = gainNode;
+          outgoingAudioStream = dest.stream;
+        } catch {
+          // Fallback to raw audioStream if AudioContext fails
+        }
+      }
+
+      localAudioStreamRef.current = outgoingAudioStream;
+      startSpeakingDetector(outgoingAudioStream);
 
       // Remove any existing read-only preview channel with the same topic before subscribing
       const existingChannels = supabase
@@ -1142,7 +1202,13 @@ export function useVoiceChannel({
           try {
             screenStream = await navigator.mediaDevices.getDisplayMedia({
               video: true,
-              audio: true,
+              audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                channelCount: 2,
+                sampleRate: 48000,
+              } as MediaTrackConstraints,
             });
             const vTrack = screenStream.getVideoTracks()[0];
             if (vTrack) {
@@ -1154,7 +1220,10 @@ export function useVoiceChannel({
                 })
                 .catch(() => {});
             }
-          } catch {
+          } catch (dispErr) {
+            appendVoiceLog(
+              `getDisplayMedia fallback: ${dispErr instanceof Error ? dispErr.message : 'err'}`,
+            );
             // Fallback to getUserMedia if getDisplayMedia fails
             screenStream = sourceId
               ? await navigator.mediaDevices.getUserMedia(
@@ -1190,6 +1259,10 @@ export function useVoiceChannel({
       setIsScreenSharing(true);
       presenceFlagsRef.current.isScreenSharing = true;
 
+      appendVoiceLog(
+        `screenShare started: video=${screenStream.getVideoTracks().length} audio=${screenStream.getAudioTracks().length}`,
+      );
+
       for (const track of screenStream.getAudioTracks()) {
         if ('contentHint' in track) {
           track.contentHint = 'music';
@@ -1220,7 +1293,18 @@ export function useVoiceChannel({
         }
         const nextSenders: RTCRtpSender[] = [];
         for (const track of screenStream.getTracks()) {
-          nextSenders.push(pc.addTrack(track, screenStream));
+          const sender = pc.addTrack(track, screenStream);
+          nextSenders.push(sender);
+          try {
+            const params = sender.getParameters();
+            if (params.encodings && params.encodings.length > 0) {
+              params.encodings[0].maxBitrate =
+                track.kind === 'audio' ? 256_000 : 2_500_000;
+              void sender.setParameters(params).catch(() => {});
+            }
+          } catch {
+            // Ignore sender.setParameters error
+          }
         }
         screenSendersRef.current.set(peerId, nextSenders);
         if (pc.signalingState === 'stable') {

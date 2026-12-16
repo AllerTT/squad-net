@@ -213,6 +213,9 @@ export function ChatsView({
   const [uiStyle, setUiStyle] = useState<'classic' | 'minimal'>(
     () => getAppConfig().uiStyle,
   );
+  const [voiceInputGain, setVoiceInputGain] = useState<number>(
+    () => getAppConfig().voiceInputGain,
+  );
   const [draggingChatSidebar, setDraggingChatSidebar] = useState(false);
   const membersPopoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -224,6 +227,7 @@ export function ChatsView({
       setEnableDragLayout(cfg.enableDragLayout);
       setEnableResizeLayout(cfg.enableResizeLayout);
       setUiStyle(cfg.uiStyle);
+      setVoiceInputGain(cfg.voiceInputGain);
     };
     window.addEventListener('squad:app-config-changed', sync);
     return () => window.removeEventListener('squad:app-config-changed', sync);
@@ -2664,14 +2668,31 @@ export function ChatsView({
                     <video
                       autoPlay
                       playsInline
-                      muted={isScreenMuted}
+                      muted
                       ref={(el) => {
-                        if (el) {
-                          if (el.srcObject !== stream) el.srcObject = stream;
-                          el.muted = isScreenMuted;
+                        if (el && el.srcObject !== stream) {
+                          el.srcObject = stream;
                         }
                       }}
                       className="max-h-60 w-full bg-black object-contain"
+                    />
+                    <audio
+                      autoPlay
+                      playsInline
+                      muted={isScreenMuted}
+                      ref={(el) => {
+                        if (!el) return;
+                        if (el.srcObject !== stream) el.srcObject = stream;
+                        el.muted = isScreenMuted;
+                        const sinkId = getAppConfig().voiceOutputDeviceId?.trim() || 'default';
+                        const sinkable = el as HTMLAudioElement & {
+                          setSinkId?: (id: string) => Promise<void>;
+                        };
+                        if (typeof sinkable.setSinkId === 'function') {
+                          void sinkable.setSinkId(sinkId).catch(() => {});
+                        }
+                      }}
+                      className="hidden"
                     />
                   </div>
                 );
@@ -2793,6 +2814,57 @@ export function ChatsView({
                               <span className="truncate">ПОЗВАТЬ: {label}</span>
                               <span className="text-[#84CC16]">+</span>
                             </button>
+                          );
+                        })}
+                      <div className="mb-1.5 border border-[#2E2E34] bg-[#242429] p-2">
+                        <div className="mb-1 flex items-center justify-between text-[10px] text-[#A1A1AA]">
+                          <span>УСИЛЕНИЕ МИКР.</span>
+                          <span className="font-bold text-[#84CC16]">
+                            {Math.round(voiceInputGain * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={300}
+                          step={5}
+                          value={Math.round(voiceInputGain * 100)}
+                          onChange={(e) => {
+                            const g = Number(e.target.value) / 100;
+                            setVoiceInputGain(g);
+                            void saveAppConfig({ voiceInputGain: g });
+                          }}
+                          className="w-full accent-[#84CC16]"
+                        />
+                      </div>
+                      {voice.participants
+                        .filter((p) => p.userId !== currentUser.id)
+                        .map((p) => {
+                          const pName = streamerMode
+                            ? '***'
+                            : p.displayName || `@${p.handle}`;
+                          const volPct = Math.round((voice.peerVolumes[p.userId] ?? 1) * 100);
+                          return (
+                            <div
+                              key={p.userId}
+                              className="mb-1.5 border border-[#2E2E34] bg-[#242429] p-2"
+                            >
+                              <div className="mb-1 flex items-center justify-between text-[10px]">
+                                <span className="truncate">{pName}</span>
+                                <span className="text-[#84CC16]">{volPct}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={200}
+                                step={5}
+                                value={volPct}
+                                onChange={(e) =>
+                                  voice.setPeerVolume(p.userId, Number(e.target.value) / 100)
+                                }
+                                className="w-full accent-[#84CC16]"
+                              />
+                            </div>
                           );
                         })}
                       <button
@@ -2935,14 +3007,31 @@ export function ChatsView({
                     <video
                       autoPlay
                       playsInline
-                      muted={isScreenMuted}
+                      muted
                       ref={(el) => {
-                        if (el) {
-                          if (el.srcObject !== stream) el.srcObject = stream;
-                          el.muted = isScreenMuted;
+                        if (el && el.srcObject !== stream) {
+                          el.srcObject = stream;
                         }
                       }}
                       className="max-h-64 w-full bg-black object-contain"
+                    />
+                    <audio
+                      autoPlay
+                      playsInline
+                      muted={isScreenMuted}
+                      ref={(el) => {
+                        if (!el) return;
+                        if (el.srcObject !== stream) el.srcObject = stream;
+                        el.muted = isScreenMuted;
+                        const sinkId = getAppConfig().voiceOutputDeviceId?.trim() || 'default';
+                        const sinkable = el as HTMLAudioElement & {
+                          setSinkId?: (id: string) => Promise<void>;
+                        };
+                        if (typeof sinkable.setSinkId === 'function') {
+                          void sinkable.setSinkId(sinkId).catch(() => {});
+                        }
+                      }}
+                      className="hidden"
                     />
                   </div>
                 );
@@ -3065,6 +3154,57 @@ export function ChatsView({
                               <span className="truncate">Позвать: {label}</span>
                               <span className="text-[#23A55A]">+</span>
                             </button>
+                          );
+                        })}
+                      <div className="mb-1.5 rounded-md bg-[#2B2D31] p-2">
+                        <div className="mb-1 flex items-center justify-between text-[10px] text-[#949BA4]">
+                          <span>Усиление микрофона</span>
+                          <span className="font-semibold text-[#818CF8]">
+                            {Math.round(voiceInputGain * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={300}
+                          step={5}
+                          value={Math.round(voiceInputGain * 100)}
+                          onChange={(e) => {
+                            const g = Number(e.target.value) / 100;
+                            setVoiceInputGain(g);
+                            void saveAppConfig({ voiceInputGain: g });
+                          }}
+                          className="w-full accent-[#5865F2]"
+                        />
+                      </div>
+                      {voice.participants
+                        .filter((p) => p.userId !== currentUser.id)
+                        .map((p) => {
+                          const pName = streamerMode
+                            ? '***'
+                            : p.displayName || `@${p.handle}`;
+                          const volPct = Math.round((voice.peerVolumes[p.userId] ?? 1) * 100);
+                          return (
+                            <div
+                              key={p.userId}
+                              className="mb-1.5 rounded-md bg-[#2B2D31] p-2"
+                            >
+                              <div className="mb-1 flex items-center justify-between text-[10px]">
+                                <span className="truncate">{pName}</span>
+                                <span className="text-[#818CF8]">{volPct}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={200}
+                                step={5}
+                                value={volPct}
+                                onChange={(e) =>
+                                  voice.setPeerVolume(p.userId, Number(e.target.value) / 100)
+                                }
+                                className="w-full accent-[#5865F2]"
+                              />
+                            </div>
                           );
                         })}
                       <button

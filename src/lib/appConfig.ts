@@ -156,6 +156,7 @@ export interface AppUserConfig {
   enableEntranceBanner: boolean;
   voiceInputDeviceId: string;
   voiceOutputDeviceId: string;
+  voiceInputGain: number;
   overlayEnabled: boolean;
   overlayOpacity: number;
   overlayStyle: 'compact' | 'messenger';
@@ -210,6 +211,7 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   enableEntranceBanner: true,
   voiceInputDeviceId: '',
   voiceOutputDeviceId: '',
+  voiceInputGain: 1.0,
   overlayEnabled: true,
   overlayOpacity: 0.88,
   overlayStyle: 'messenger',
@@ -355,6 +357,10 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       typeof input.voiceOutputDeviceId === 'string'
         ? input.voiceOutputDeviceId
         : DEFAULT_APP_CONFIG.voiceOutputDeviceId,
+    voiceInputGain:
+      typeof input.voiceInputGain === 'number' && Number.isFinite(input.voiceInputGain)
+        ? Math.min(3, Math.max(0, input.voiceInputGain))
+        : DEFAULT_APP_CONFIG.voiceInputGain,
     overlayEnabled:
       typeof input.overlayEnabled === 'boolean'
         ? input.overlayEnabled

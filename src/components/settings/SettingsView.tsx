@@ -1189,6 +1189,25 @@ export function SettingsView({
                         ))}
                       </select>
                     </label>
+                    <label className="block space-y-1 sm:col-span-2">
+                      <div className="flex items-center justify-between font-mono text-[10px] text-[#A1A1AA]">
+                        <span>ГРОМКОСТЬ / УСИЛЕНИЕ МИКРОФОНА</span>
+                        <span className="font-bold text-[#84CC16]">
+                          {Math.round(soundConfig.voiceInputGain * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={300}
+                        step={5}
+                        value={Math.round(soundConfig.voiceInputGain * 100)}
+                        onChange={(e) =>
+                          updateAppCfg({ voiceInputGain: Number(e.target.value) / 100 })
+                        }
+                        className="w-full accent-[#84CC16]"
+                      />
+                    </label>
                     <label className="block space-y-1">
                       <span className="font-mono text-[10px] text-[#A1A1AA]">
                         НАУШНИКИ / ДИНАМИКИ (ВЫВОД)
