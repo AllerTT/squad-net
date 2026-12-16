@@ -1083,7 +1083,32 @@ export function useVoiceChannel({
 
       let screenStream: MediaStream;
       try {
-        if (sourceId) {
+        if (shareAudio && window.squadElectron?.setPendingScreenSource) {
+          await window.squadElectron.setPendingScreenSource(sourceId);
+          const dims =
+            resolution === '1080p'
+              ? { width: 1920, height: 1080 }
+              : resolution === '480p'
+                ? { width: 854, height: 480 }
+                : { width: 1280, height: 720 };
+          try {
+            screenStream = await navigator.mediaDevices.getDisplayMedia({
+              video: {
+                width: { ideal: dims.width, max: dims.width },
+                height: { ideal: dims.height, max: dims.height },
+                frameRate: { ideal: fps, max: fps },
+              },
+              audio: true,
+            });
+          } catch {
+            // Fallback to getUserMedia if getDisplayMedia fails
+            screenStream = sourceId
+              ? await navigator.mediaDevices.getUserMedia(
+                  buildScreenConstraints(sourceId, resolution, fps, false),
+                )
+              : await navigator.mediaDevices.getDisplayMedia(constraints);
+          }
+        } else if (sourceId) {
           try {
             screenStream = await navigator.mediaDevices.getUserMedia(constraints);
           } catch (firstErr) {

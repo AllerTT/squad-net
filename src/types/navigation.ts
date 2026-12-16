@@ -171,6 +171,8 @@ declare global {
         enabled: boolean;
         osdOpacity: number;
       }) => Promise<{ ok: boolean }>;
+      setStyleIcon?: (style: 'classic' | 'minimal') => Promise<{ ok: boolean }>;
+      setPendingScreenSource?: (sourceId: string | null) => Promise<{ ok: boolean }>;
       onPlayerCommand?: (callback: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void;
       updater?: {
         check: () => Promise<UpdaterCheckResult>;

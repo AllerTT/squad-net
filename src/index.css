@@ -484,3 +484,82 @@ html.squad-theme-custom .text-\[\#FB923C\] {
 .animate-modal-enter {
   animation: squad-modal-enter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* Optional Minimalist Discord-like UI Style */
+html.squad-style-minimal {
+  --squad-bg: #0E0F13;
+  --squad-surface: #16171D;
+  --squad-elevated: #1E2028;
+  --squad-border: rgba(255, 255, 255, 0.07);
+  --squad-accent: #818CF8;
+  --squad-accent-2: #6366F1;
+  --squad-text: #F2F3F5;
+  --squad-muted: #949BA4;
+}
+
+html.squad-style-minimal body {
+  background-color: #0E0F13;
+  color: #F2F3F5;
+  font-family: var(--squad-font-family, 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif);
+}
+
+html.squad-style-minimal .bg-\[\#141417\] {
+  background-color: #0E0F13 !important;
+}
+
+html.squad-style-minimal .bg-\[\#19191D\],
+html.squad-style-minimal .bg-\[\#1E1E22\],
+html.squad-style-minimal .bg-\[\#18181B\] {
+  background-color: #16171D !important;
+}
+
+html.squad-style-minimal .bg-\[\#25252B\] {
+  background-color: #1E2028 !important;
+}
+
+html.squad-style-minimal .border-\[\#2E2E34\] {
+  border-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+html.squad-style-minimal .text-\[\#84CC16\] {
+  color: #818CF8 !important;
+}
+
+html.squad-style-minimal .bg-\[\#84CC16\] {
+  background-color: #5865F2 !important;
+  color: #FFFFFF !important;
+}
+
+html.squad-style-minimal .border-\[\#84CC16\] {
+  border-color: #818CF8 !important;
+}
+
+html.squad-style-minimal .font-mono {
+  font-family: var(--squad-font-family, 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif) !important;
+  letter-spacing: 0.01em;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) button,
+html.squad-style-minimal:not(.squad-square-ui) input,
+html.squad-style-minimal:not(.squad-square-ui) select,
+html.squad-style-minimal:not(.squad-square-ui) textarea {
+  border-radius: 10px;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) [data-squad-chat-msg="true"] {
+  border-color: transparent !important;
+  background-color: transparent !important;
+  border-radius: 10px !important;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  transition: background-color 0.14s ease;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) [data-squad-chat-msg="true"]:hover {
+  background-color: rgba(255, 255, 255, 0.03) !important;
+}
+
+html.squad-style-minimal:not(.squad-square-ui) [data-squad-avatar="true"] {
+  border-radius: 9999px !important;
+}
+

@@ -115,6 +115,8 @@ export interface SquadElectronAPI {
     targetDir?: string,
   ) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
   getScreenSources: () => Promise<ScreenSourceItem[]>;
+  setPendingScreenSource: (sourceId: string | null) => Promise<{ ok: boolean }>;
+  setStyleIcon: (style: 'classic' | 'minimal') => Promise<{ ok: boolean }>;
   updateOverlay: (payload: OverlayUpdatePayload) => Promise<{ ok: boolean }>;
   hideOverlay: () => Promise<{ ok: boolean }>;
   detectRunningGame: () => Promise<{ gameName: string | null }>;
@@ -156,6 +158,10 @@ const squadElectron: SquadElectronAPI = {
   downloadAudioFile: (url: string, filename: string, targetDir?: string) =>
     ipcRenderer.invoke('file:downloadAudio', { url, filename, targetDir }),
   getScreenSources: () => ipcRenderer.invoke('voice:getScreenSources'),
+  setPendingScreenSource: (sourceId: string | null) =>
+    ipcRenderer.invoke('voice:setPendingScreenSource', sourceId),
+  setStyleIcon: (style: 'classic' | 'minimal') =>
+    ipcRenderer.invoke('app:setStyleIcon', style),
   updateOverlay: (payload: OverlayUpdatePayload) => ipcRenderer.invoke('overlay:update', payload),
   hideOverlay: () => ipcRenderer.invoke('overlay:hide'),
   detectRunningGame: () => ipcRenderer.invoke('game:detectRunning'),

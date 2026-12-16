@@ -55,6 +55,9 @@ describe('appConfig and fonts', () => {
       'manrope',
       'russo-one',
       'comfortaa',
+      'plus-jakarta',
+      'outfit',
+      'dm-sans',
     ]);
   });
 

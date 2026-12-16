@@ -21,12 +21,14 @@ import {
   FONT_CATALOG,
   applyFont,
   applySquareUi,
+  applyUiStyle,
   applyUiTheme,
   getAppConfig,
   saveAppConfig,
   type AppUserConfig,
   type CustomThemeColors,
   type FontId,
+  type UiStyleMode,
   type UiThemeMode,
 } from '../../lib/appConfig';
 import {
@@ -665,6 +667,37 @@ export function SettingsView({
                     </div>
                   </div>
                 )}
+
+                <div>
+                  <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
+                    Стиль интерфейса (дополнительный)
+                  </div>
+                  <div className="mb-3 grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { id: 'classic', label: 'Классика (Ретро-тактика)' },
+                        { id: 'minimal', label: 'Минимализм (Discord)' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          const nextStyle = opt.id as UiStyleMode;
+                          applyUiStyle(nextStyle);
+                          updateAppCfg({ uiStyle: nextStyle });
+                        }}
+                        className={`border px-2.5 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                          soundConfig.uiStyle === opt.id
+                            ? 'border-[#84CC16] bg-[#84CC16]/15 text-[#84CC16]'
+                            : 'border-[#2E2E34] bg-[#242429] text-[#A1A1AA] hover:text-[#F4F4F5]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div>
                   <div className="mb-1.5 font-mono text-[10px] uppercase text-[#A1A1AA]">

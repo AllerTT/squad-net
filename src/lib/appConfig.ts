@@ -1,5 +1,6 @@
 import type { SavedAuthSession, TabId } from '../types/navigation';
 
+export type UiStyleMode = 'classic' | 'minimal';
 export type UiThemeMode = 'dark' | 'light' | 'custom';
 export type DockEdge = 'left' | 'right' | 'top' | 'bottom';
 export type SideDock = 'left' | 'right';
@@ -39,7 +40,10 @@ export type FontId =
   | 'fira-code'
   | 'manrope'
   | 'russo-one'
-  | 'comfortaa';
+  | 'comfortaa'
+  | 'plus-jakarta'
+  | 'outfit'
+  | 'dm-sans';
 
 export interface FontOption {
   id: FontId;
@@ -109,6 +113,24 @@ export const FONT_CATALOG: FontOption[] = [
     label: 'Мягкий неон (Comfortaa)',
     cssFamily: "'Comfortaa', system-ui, sans-serif",
   },
+  {
+    id: 'plus-jakarta',
+    name: 'Plus Jakarta Sans',
+    label: 'Минимал (Plus Jakarta Sans)',
+    cssFamily: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
+  },
+  {
+    id: 'outfit',
+    name: 'Outfit',
+    label: 'Геометрия (Outfit)',
+    cssFamily: "'Outfit', 'Inter', system-ui, sans-serif",
+  },
+  {
+    id: 'dm-sans',
+    name: 'DM Sans',
+    label: 'Дискорд-чистый (DM Sans)',
+    cssFamily: "'DM Sans', 'Inter', system-ui, sans-serif",
+  },
 ];
 
 export interface AppUserConfig {
@@ -162,6 +184,7 @@ export interface AppUserConfig {
   musicRightOrder: string[];
   enableDragLayout: boolean;
   enableResizeLayout: boolean;
+  uiStyle: UiStyleMode;
 }
 
 export const DEFAULT_APP_CONFIG: AppUserConfig = {
@@ -215,6 +238,7 @@ export const DEFAULT_APP_CONFIG: AppUserConfig = {
   musicRightOrder: [...DEFAULT_MUSIC_RIGHT_ORDER],
   enableDragLayout: true,
   enableResizeLayout: true,
+  uiStyle: 'classic',
 };
 
 const APP_CONFIG_STORAGE_KEY = 'squadnet_app_config_v1';
@@ -460,6 +484,7 @@ export function normalizeAppConfig(raw: unknown): AppUserConfig {
       typeof input.enableResizeLayout === 'boolean'
         ? input.enableResizeLayout
         : DEFAULT_APP_CONFIG.enableResizeLayout,
+    uiStyle: input.uiStyle === 'minimal' ? 'minimal' : 'classic',
   };
 }
 
@@ -496,6 +521,19 @@ export function applyFont(fontId: FontId): FontOption {
 export function applySquareUi(enabled: boolean): void {
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('squad-square-ui', enabled);
+  }
+}
+
+export function applyUiStyle(style: UiStyleMode): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('squad-style-minimal', style === 'minimal');
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (favicon) {
+      favicon.href = style === 'minimal' ? '/icon-minimal.png' : '/icon.png';
+    }
+  }
+  if (typeof window !== 'undefined') {
+    void window.squadElectron?.setStyleIcon?.(style);
   }
 }
 

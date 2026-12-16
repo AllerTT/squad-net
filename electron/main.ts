@@ -10,6 +10,7 @@ import {
   Notification,
   protocol,
   screen,
+  session,
   shell,
   Tray,
 } from 'electron';
@@ -231,6 +232,26 @@ function pngChunk(type: string, data: Buffer): Buffer {
   const crcBuf = Buffer.alloc(4);
   crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
   return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function loadStyleIconImage(style: 'classic' | 'minimal'): Electron.NativeImage | null {
+  const filename = style === 'minimal' ? 'icon-minimal.png' : 'icon.png';
+  const candidates = [
+    path.join(__dirname, `../dist/${filename}`),
+    path.join(__dirname, `../build/${filename}`),
+    path.join(__dirname, `../public/${filename}`),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const img = nativeImage.createFromPath(p);
+        if (!img.isEmpty()) return img;
+      }
+    } catch {
+      // Ignore icon read error and fall back
+    }
+  }
+  return style === 'minimal' ? loadAppIconImage() : null;
 }
 
 function loadAppIconImage(): Electron.NativeImage | null {
@@ -636,50 +657,52 @@ function buildOverlayBodyHtml(payload: OverlayPayload): string {
   const rows = members
     .slice(0, 8)
     .map((m) => {
-      const speakGlow =
+      const speakBorder =
         config.showEffects && m.isSpeaking
-          ? 'box-shadow: 0 0 10px rgba(132,204,22,0.55); border-color: #84CC16;'
-          : 'border-color: #2E2E34;';
+          ? 'box-shadow: 0 0 0 2px #23A55A;'
+          : '';
       const dotColor = m.isSpeaking
-        ? '#84CC16'
+        ? '#23A55A'
         : m.isDeafened
-          ? '#EF4444'
+          ? '#F23F43'
           : m.isMuted
-            ? '#FB923C'
-            : '#52525B';
+            ? '#F0B232'
+            : '#80848E';
+      const avatarSize = isCompact ? 22 : 26;
       const avatarHtml = config.showAvatars
         ? m.avatarUrl
-          ? `<img src="${escapeOverlayHtml(m.avatarUrl)}" style="width:${isCompact ? 18 : 24}px;height:${isCompact ? 18 : 24}px;object-fit:cover;border:1px solid #2E2E34;" />`
-          : `<div style="width:${isCompact ? 18 : 24}px;height:${isCompact ? 18 : 24}px;background:#18181B;border:1px solid #2E2E34;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#84CC16;">${escapeOverlayHtml(m.handle.slice(0, 2).toUpperCase())}</div>`
+          ? `<img src="${escapeOverlayHtml(m.avatarUrl)}" style="width:${avatarSize}px;height:${avatarSize}px;border-radius:9999px;object-fit:cover;flex-shrink:0;${speakBorder}" />`
+          : `<div style="width:${avatarSize}px;height:${avatarSize}px;border-radius:9999px;background:#5865F2;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#FFFFFF;flex-shrink:0;${speakBorder}">${escapeOverlayHtml(m.handle.slice(0, 2).toUpperCase())}</div>`
+        : `<span style="width:8px;height:8px;border-radius:9999px;background:${dotColor};flex-shrink:0;"></span>`;
+      const liveBadge = m.isScreenSharing
+        ? '<span style="background:#DA373C;color:#FFFFFF;font-size:9px;font-weight:800;padding:1px 6px;border-radius:9999px;letter-spacing:0.04em;">В ЭФИРЕ</span>'
         : '';
-      const badges = [
-        m.isScreenSharing ? '<span style="color:#FB923C;">[LIVE]</span>' : '',
-        m.isDeafened ? '<span style="color:#EF4444;">[DEAF]</span>' : m.isMuted ? '<span style="color:#FB923C;">[MUTE]</span>' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
+      const muteBadge = m.isDeafened
+        ? '<span style="color:#F23F43;font-size:10px;font-weight:700;" title="Звук выкл">🔇</span>'
+        : m.isMuted
+          ? '<span style="color:#F0B232;font-size:10px;font-weight:700;" title="Микрофон выкл">🎙✕</span>'
+          : '';
 
-      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:${isCompact ? '3px 6px' : '5px 8px'};background:rgba(24,24,27,0.92);border:1px solid #2E2E34;${speakGlow}">
-        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-          <span style="width:6px;height:6px;border-radius:9999px;background:${dotColor};flex-shrink:0;"></span>
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:${isCompact ? '4px 8px' : '5px 8px'};border-radius:8px;background:${m.isSpeaking ? 'rgba(35,165,90,0.14)' : 'rgba(30,31,34,0.78)'};">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           ${avatarHtml}
-          <span style="font-size:${isCompact ? '11px' : '12px'};font-weight:${m.isSpeaking ? '800' : '600'};color:${m.isSpeaking ? '#84CC16' : '#F4F4F5'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@${escapeOverlayHtml(m.handle)}</span>
+          <span style="font-size:${isCompact ? '12px' : '13px'};font-weight:${m.isSpeaking ? '700' : '500'};color:${m.isSpeaking ? '#FFFFFF' : '#DBDEE1'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeOverlayHtml(m.handle)}</span>
         </div>
-        <div style="font-size:9px;font-weight:700;flex-shrink:0;">${badges}</div>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">${liveBadge}${muteBadge}</div>
       </div>`;
     })
     .join('');
 
   const headerHtml = isCompact
     ? ''
-    : `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;background:rgba(30,30,34,0.96);border-bottom:1px solid #2E2E34;font-size:10px;font-weight:700;color:#84CC16;letter-spacing:0.06em;">
-        <span>SQUAD_NET // #${escapeOverlayHtml(roomName)}</span>
+    : `<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px 4px;font-size:11px;font-weight:700;color:#949BA4;letter-spacing:0.03em;">
+        <span>🔊 ${escapeOverlayHtml(roomName)}</span>
         <span>${members.length}</span>
       </div>`;
 
-  return `<div style="opacity:${alpha};font-family:Consolas,monospace;background:rgba(20,20,23,0.92);border:1px solid ${config.showEffects ? 'rgba(132,204,22,0.55)' : '#2E2E34'};overflow:hidden;">
+  return `<div style="opacity:${alpha};font-family:'Segoe UI',system-ui,sans-serif;background:rgba(17,18,20,0.9);border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;backdrop-filter:blur(8px);">
     ${headerHtml}
-    <div style="padding:${isCompact ? '4px' : '6px'};display:flex;flex-direction:column;gap:4px;">
+    <div style="padding:${isCompact ? '5px' : '6px'};display:flex;flex-direction:column;gap:4px;">
       ${rows}
     </div>
   </div>`;
@@ -953,6 +976,28 @@ ipcMain.handle(
   },
 );
 
+let pendingScreenSourceId: string | null = null;
+
+ipcMain.handle('voice:setPendingScreenSource', (_event, sourceId: string | null) => {
+  pendingScreenSourceId = sourceId || null;
+  return { ok: true };
+});
+
+ipcMain.handle('app:setStyleIcon', (_event, style: 'classic' | 'minimal') => {
+  const nextImg = loadStyleIconImage(style === 'minimal' ? 'minimal' : 'classic');
+  if (nextImg) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setIcon(nextImg);
+    }
+    if (tray && !tray.isDestroyed()) {
+      const trayImg =
+        process.platform === 'win32' ? nextImg.resize({ width: 32, height: 32 }) : nextImg;
+      tray.setImage(trayImg);
+    }
+  }
+  return { ok: true };
+});
+
 ipcMain.handle(
   'media:setConfig',
   (_event, payload: { enabled?: boolean; osdOpacity?: number }) => {
@@ -997,6 +1042,31 @@ app.whenReady().then(() => {
   }
   registerMusicProtocol(protocol);
   registerMusicIpc(ipcMain);
+
+  session.defaultSession.setDisplayMediaRequestHandler(
+    async (_request, callback) => {
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ['screen', 'window'],
+        });
+        const chosen =
+          (pendingScreenSourceId
+            ? sources.find((s) => s.id === pendingScreenSourceId)
+            : null) || sources[0];
+        pendingScreenSourceId = null;
+        if (chosen) {
+          callback({ video: chosen, audio: 'loopback' });
+        } else {
+          callback({});
+        }
+      } catch {
+        pendingScreenSourceId = null;
+        callback({});
+      }
+    },
+    { useSystemPicker: false },
+  );
+
   setupAutoUpdater();
   createTray();
   createWindow();

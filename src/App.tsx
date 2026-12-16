@@ -14,6 +14,7 @@ import { useVoiceChannel, type VoiceInvitePayload } from './hooks/useVoiceChanne
 import {
   applyFont,
   applySquareUi,
+  applyUiStyle,
   applyUiTheme,
   clearAuthSession,
   getAppConfig,
@@ -468,6 +469,7 @@ export function App() {
         if (!active) return;
         applyFont(config.fontId);
         applySquareUi(config.squareUi);
+        applyUiStyle(config.uiStyle);
         applyUiTheme(config.uiThemeMode, config.customThemeColors);
         setDisableVisualAttacks(config.disableVisualAttacks);
         setAudioDucking(config.audioDucking);
@@ -785,6 +787,43 @@ export function App() {
       clearInterval(interval);
     };
   }, [currentUser?.id, handlePlayingGameChange]);
+
+  // Global Always-On-Top Electron Game Overlay sync (runs across all tabs and hides strictly on disconnect)
+  useEffect(() => {
+    const api = window.squadElectron;
+    if (!api?.updateOverlay || !api?.hideOverlay) return;
+
+    if (!voice.isConnected || !voice.activeVoiceRoomId || voice.participants.length === 0) {
+      void api.hideOverlay();
+      return;
+    }
+
+    const cfg = getAppConfig();
+    if (!cfg.overlayEnabled) {
+      void api.hideOverlay();
+      return;
+    }
+
+    void api.updateOverlay({
+      roomName: voice.activeVoiceRoomId.slice(0, 6).toUpperCase(),
+      members: voice.participants.map((p) => ({
+        userId: p.userId,
+        handle: streamerMode ? '***' : p.handle,
+        avatarUrl: p.avatarUrl ?? null,
+        isSpeaking: p.isSpeaking,
+        isMuted: p.isMuted,
+        isDeafened: p.isDeafened,
+        isScreenSharing: p.isScreenSharing,
+      })),
+      config: {
+        enabled: cfg.overlayEnabled,
+        opacity: cfg.overlayOpacity,
+        style: cfg.overlayStyle,
+        showAvatars: cfg.overlayShowAvatars,
+        showEffects: cfg.overlayShowEffects,
+      },
+    });
+  }, [voice.isConnected, voice.activeVoiceRoomId, voice.participants, streamerMode]);
 
   const handleLobbyStatsChange = useCallback(
     (onlineCount: number, lobbyCapacity: number) => {
